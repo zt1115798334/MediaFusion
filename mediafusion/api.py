@@ -8,11 +8,11 @@ from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
-from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
+from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem, TVBoxConfig, TVBoxSiteConfig
 from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
-from mediafusion.tvbox_config import fetch_tvbox_config, site_payload
+from mediafusion.tvbox_persistence import fetch_tvbox_document
 
 router = APIRouter()
 
@@ -54,13 +54,16 @@ async def run_automation_now():
 @router.post("/sources/tvbox-config/preview")
 async def preview_tvbox_config(payload: TVBoxConfigRequest):
     try:
-        sites = await fetch_tvbox_config(str(payload.config_url), get_settings().http_timeout_seconds)
-        supported = sum(1 for site in sites if site.supported)
+        document = await fetch_tvbox_document(str(payload.config_url), get_settings().http_timeout_seconds)
+        sites = document["sites"]
+        supported = sum(1 for site in sites if site["supported"])
         return {
+            "config_name": document["config_name"],
+            "spider_url": document["spider_url"],
             "site_count": len(sites),
             "supported_count": supported,
             "unsupported_count": len(sites) - supported,
-            "sites": [site_payload(site) for site in sites],
+            "sites": sites,
         }
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -71,35 +74,96 @@ async def preview_tvbox_config(payload: TVBoxConfigRequest):
 @router.post("/sources/tvbox-config/import")
 async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends(get_db)):
     try:
-        sites = await fetch_tvbox_config(str(payload.config_url), get_settings().http_timeout_seconds)
+        document = await fetch_tvbox_document(str(payload.config_url), get_settings().http_timeout_seconds)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(502, f"读取 TVBox 配置失败：{exc}") from exc
+
     selected = set(payload.site_keys or [])
-    candidates = [site for site in sites if site.supported and (not selected or site.key in selected)]
-    if not candidates:
-        raise HTTPException(422, "配置中没有可直接采集的 CMS HTTP API 站点")
+    candidates = [site for site in document["sites"] if site["supported"] and (not selected or site["key"] in selected)]
+    config = db.scalar(select(TVBoxConfig).where(TVBoxConfig.config_url == str(payload.config_url)))
+    if config is None:
+        config = TVBoxConfig(config_url=str(payload.config_url))
+        db.add(config)
+    config.config_name = document["config_name"]
+    config.spider_url = document["spider_url"]
+    db.flush()
+
     created, skipped = [], []
-    for site in candidates:
+    for site in document["sites"]:
+        site_row = db.scalar(select(TVBoxSiteConfig).where(
+            TVBoxSiteConfig.config_id == config.id,
+            TVBoxSiteConfig.site_key == site["key"],
+        ))
+        if site_row is None:
+            site_row = TVBoxSiteConfig(config_id=config.id, site_key=site["key"], name=site["name"])
+            db.add(site_row)
+        for field in (
+            "name", "site_type", "api", "adapter", "supported", "reason",
+            "searchable", "quick_search", "filterable", "ext_json", "jar_url", "raw_json",
+        ):
+            setattr(site_row, field, site[field])
+
+        if site not in candidates:
+            continue
         existing = db.scalar(select(Source).where(
-            (Source.name == site.name) | (Source.base_url == site.api)
+            (Source.name == site["name"]) | (Source.base_url == site["api"])
         ))
         if existing:
-            skipped.append({"key": site.key, "name": site.name, "reason": "名称或 API 地址已存在"})
+            site_row.source_id = existing.id
+            skipped.append({"key": site["key"], "name": site["name"], "reason": "名称或 API 地址已存在"})
             continue
-        row = Source(name=site.name[:120], base_url=site.api, enabled=True)
+        row = Source(name=site["name"][:120], base_url=site["api"], enabled=True)
         db.add(row)
-        created.append({"key": site.key, "name": site.name, "base_url": site.api})
+        db.flush()
+        site_row.source_id = row.id
+        created.append({"key": site["key"], "name": site["name"], "base_url": site["api"], "source_id": row.id})
+
     db.commit()
     return {
+        "config_id": config.id,
+        "config_name": config.config_name,
+        "stored_site_count": len(document["sites"]),
         "created": created,
         "skipped": skipped,
         "unsupported": [
-            {"key": site.key, "name": site.name, "reason": site.reason}
-            for site in sites if not site.supported
+            {"key": site["key"], "name": site["name"], "reason": site["reason"]}
+            for site in document["sites"] if not site["supported"]
         ],
+        "note": "全部站点的原始配置元数据已保存；当前仅创建可直接采集的 type=1 CMS 来源，不执行 JAR/JS。",
     }
+
+
+@router.get("/sources/tvbox-configs")
+def list_tvbox_configs(db: Session = Depends(get_db)):
+    configs = db.scalars(select(TVBoxConfig).options(selectinload(TVBoxConfig.sites)).order_by(
+        TVBoxConfig.id.desc()
+    )).all()
+    return [{
+        "id": config.id,
+        "config_url": config.config_url,
+        "config_name": config.config_name,
+        "spider_url": config.spider_url,
+        "sites": [{
+            "id": site.id,
+            "site_key": site.site_key,
+            "name": site.name,
+            "site_type": site.site_type,
+            "api": site.api,
+            "adapter": site.adapter,
+            "supported": site.supported,
+            "reason": site.reason,
+            "searchable": site.searchable,
+            "quick_search": site.quick_search,
+            "filterable": site.filterable,
+            "ext": site.ext_json,
+            "jar_url": site.jar_url,
+            "source_id": site.source_id,
+            "raw_config": site.raw_json,
+        } for site in config.sites],
+    } for config in configs]
+
 
 @router.get("/sources", response_model=list[SourceRead])
 def list_sources(db: Session = Depends(get_db)):

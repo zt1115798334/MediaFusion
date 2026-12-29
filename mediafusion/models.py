@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from mediafusion.database import Base
 
@@ -132,3 +132,41 @@ class AutomationRun(Base):
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     summary_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class TVBoxConfig(Base):
+    __tablename__ = "tvbox_configs"
+    __table_args__ = (UniqueConstraint("config_url", name="uq_tvbox_config_url"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    config_url: Mapped[str] = mapped_column(String(2048))
+    config_name: Mapped[str] = mapped_column(String(300), default="")
+    spider_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    sites: Mapped[list["TVBoxSiteConfig"]] = relationship(
+        back_populates="config", cascade="all, delete-orphan"
+    )
+
+
+class TVBoxSiteConfig(Base):
+    __tablename__ = "tvbox_site_configs"
+    __table_args__ = (UniqueConstraint("config_id", "site_key", name="uq_tvbox_config_site_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    config_id: Mapped[int] = mapped_column(ForeignKey("tvbox_configs.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id", ondelete="SET NULL"), nullable=True)
+    site_key: Mapped[str] = mapped_column(String(300))
+    name: Mapped[str] = mapped_column(String(300))
+    site_type: Mapped[int] = mapped_column(Integer, default=-1)
+    api: Mapped[str] = mapped_column(String(2048), default="")
+    adapter: Mapped[str] = mapped_column(String(40), default="unknown")
+    supported: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    searchable: Mapped[bool] = mapped_column(Boolean, default=False)
+    quick_search: Mapped[bool] = mapped_column(Boolean, default=False)
+    filterable: Mapped[bool] = mapped_column(Boolean, default=False)
+    ext_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    jar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    raw_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    config: Mapped[TVBoxConfig] = relationship(back_populates="sites")
