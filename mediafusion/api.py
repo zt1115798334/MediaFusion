@@ -219,7 +219,8 @@ async def sync_tvbox_config_now(config_id: int, db: Session = Depends(get_db)):
     if scheduler_lock.locked():
         raise HTTPException(409, "当前已有采集任务运行，请稍后重试")
     try:
-        result = await sync_config(db, config_id, get_settings().http_timeout_seconds)
+        async with scheduler_lock:
+            result = await sync_config(db, config_id, get_settings().http_timeout_seconds)
         execution = await run_cycle("tvbox_sync", source_ids=result["source_ids"])
         result["execution"] = execution
         return result

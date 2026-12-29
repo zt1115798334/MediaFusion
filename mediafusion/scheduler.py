@@ -279,10 +279,11 @@ async def scheduler_loop() -> None:
                     if scheduler_lock.locked():
                         break
                     try:
-                        with SessionLocal() as session:
-                            result = await sync_config(
-                                session, config_id, get_settings().http_timeout_seconds
-                            )
+                        async with scheduler_lock:
+                            with SessionLocal() as session:
+                                result = await sync_config(
+                                    session, config_id, get_settings().http_timeout_seconds
+                                )
                         if result["source_ids"]:
                             await run_cycle("tvbox_sync", source_ids=result["source_ids"])
                     except asyncio.CancelledError:
