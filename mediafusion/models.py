@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from mediafusion.database import Base
 
-def utcnow(): return datetime.now(timezone.utc)
+def utcnow():
+    return datetime.now(timezone.utc)
 
 class Source(Base):
     __tablename__ = "sources"
@@ -25,8 +26,37 @@ class Media(Base):
     overview: Mapped[str | None] = mapped_column(Text, nullable=True)
     poster_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     backdrop_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    original_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    tagline: Mapped[str | None] = mapped_column(Text, nullable=True)
+    director: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    cast: Mapped[str | None] = mapped_column(Text, nullable=True)
+    genres: Mapped[str | None] = mapped_column(Text, nullable=True)
+    production_countries: Mapped[str | None] = mapped_column(Text, nullable=True)
+    runtime: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vote_average: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vote_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enrichment_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    enrichment_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     sources: Mapped[list["SourceItem"]] = relationship(back_populates="media", cascade="all, delete-orphan")
+    enrichment_candidates: Mapped[list["EnrichmentCandidate"]] = relationship(
+        back_populates="media", cascade="all, delete-orphan"
+    )
+
+class EnrichmentCandidate(Base):
+    __tablename__ = "enrichment_candidates"
+    __table_args__ = (UniqueConstraint("media_id", "tmdb_id", name="uq_media_tmdb_candidate"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    poster_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    media: Mapped[Media] = relationship(back_populates="enrichment_candidates")
 
 class SourceItem(Base):
     __tablename__ = "source_items"

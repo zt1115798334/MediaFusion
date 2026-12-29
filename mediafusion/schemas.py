@@ -1,31 +1,58 @@
-from pydantic import BaseModel,ConfigDict,Field,HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
 class SourceCreate(BaseModel):
-    name: str = Field(min_length=1,max_length=120)
+    name: str = Field(min_length=1, max_length=120)
     base_url: HttpUrl
     enabled: bool = True
+
 class SourceRead(BaseModel):
-    model_config=ConfigDict(from_attributes=True)
-    id:int
-    name:str
-    base_url:str
-    enabled:bool
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    base_url: str
+    enabled: bool
+
 class MediaRead(BaseModel):
-    model_config=ConfigDict(from_attributes=True)
-    id:int
-    title:str
-    media_type:str
-    year:int|None
-    tmdb_id:int|None
-    overview:str|None
-    poster_path:str|None
-    backdrop_path:str|None
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    media_type: str
+    year: int | None
+    tmdb_id: int | None
+    overview: str | None
+    poster_path: str | None
+    backdrop_path: str | None
+    director: str | None = None
+    cast: str | None = None
+    genres: str | None = None
+    production_countries: str | None = None
+    runtime: int | None = None
+    vote_average: float | None = None
+    enrichment_status: str = "pending"
+    enrichment_error: str | None = None
+
 class MediaSourceRead(BaseModel):
-    model_config=ConfigDict(from_attributes=True)
-    id:int
-    source_id:int
-    source_title:str
-    play_url:str|None
-    detail_url:str|None
-    source:SourceRead
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    source_id: int
+    source_title: str
+    play_url: str | None
+    detail_url: str | None
+    source: SourceRead
+
 class MediaDetailRead(MediaRead):
-    sources:list[MediaSourceRead]
+    original_title: str | None = None
+    tagline: str | None = None
+    vote_count: int | None = None
+    sources: list[MediaSourceRead]
+
+class CandidateRead(BaseModel):
+    id: int
+    media_id: int
+    tmdb_id: int
+    title: str
+    year: int | None
+    overview: str | None
+    poster_path: str | None
+    media_title: str
+    media_year: int | None

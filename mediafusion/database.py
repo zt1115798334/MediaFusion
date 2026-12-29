@@ -1,5 +1,5 @@
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from mediafusion.config import get_settings
 
@@ -20,3 +20,25 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def init_db():
     from mediafusion import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        columns = {item["name"] for item in inspect(engine).get_columns("media")}
+        additions = {
+            "original_title": "VARCHAR(500)", "tagline": "TEXT",
+            "director": "VARCHAR(500)", "cast": "TEXT", "genres": "TEXT",
+            "production_countries": "TEXT", "runtime": "INTEGER",
+            "vote_average": "FLOAT", "vote_count": "INTEGER",
+            "enrichment_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+            "enrichment_error": "TEXT", "enriched_at": "DATETIME",
+        }
+        with engine.begin() as connection:
+            for name, sql_type in additions.items():
+                if name not in columns:
+                    connection.execute(text(f"ALTER TABLE media ADD COLUMN {name} {sql_type}"))
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_media_enrichment_status ON media (enrichment_status)"
+            ))
+            connection.execute(text(
+                "UPDATE media SET enrichment_status='failed', "
+                "enrichment_error='Previous enrichment was interrupted' "
+                "WHERE enrichment_status='processing'"
+            ))

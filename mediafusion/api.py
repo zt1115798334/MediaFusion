@@ -1,62 +1,183 @@
-from fastapi import APIRouter,Depends,HTTPException,Query
-from sqlalchemy import func,select
-from sqlalchemy.orm import Session,selectinload
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 from mediafusion.collector import collect_source
+from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
-from mediafusion.enrichment import enrich_media
-from mediafusion.models import Media,Source,SourceItem
-from mediafusion.schemas import MediaDetailRead,MediaRead,SourceCreate,SourceRead
-router=APIRouter()
+from mediafusion.enrichment import accept_candidate, enrich_media
+from mediafusion.models import EnrichmentCandidate, Media, Source, SourceItem
+from mediafusion.schemas import CandidateRead, MediaDetailRead, MediaRead, SourceCreate, SourceRead
+
+router = APIRouter()
+
 def get_db():
-    db=SessionLocal()
-    try: yield db
-    finally: db.close()
-@router.get("/sources",response_model=list[SourceRead])
-def list_sources(db:Session=Depends(get_db)):
-    return db.scalars(select(Source).order_by(Source.id)).all()
-@router.post("/sources",response_model=SourceRead,status_code=201)
-def create_source(payload:SourceCreate,db:Session=Depends(get_db)):
-    if db.scalar(select(Source).where(Source.name==payload.name)):
-        raise HTTPException(409,"A source with this name already exists")
-    row=Source(name=payload.name,base_url=str(payload.base_url),enabled=payload.enabled)
-    db.add(row);db.commit();db.refresh(row);return row
-@router.delete("/sources/{source_id}",status_code=204)
-def delete_source(source_id:int,db:Session=Depends(get_db)):
-    row=db.get(Source,source_id)
-    if not row: raise HTTPException(404,"Source not found")
-    db.delete(row);db.commit()
-@router.post("/sources/{source_id}/collect")
-async def collect(source_id:int,pages:int=Query(1,ge=1,le=100),db:Session=Depends(get_db)):
-    row=db.get(Source,source_id)
-    if not row: raise HTTPException(404,"Source not found")
-    if not row.enabled: raise HTTPException(409,"Source is disabled")
-    try: return await collect_source(db,row,pages)
-    except Exception as exc:
-        db.rollback();raise HTTPException(502,f"Catalog collection failed: {exc}") from exc
-@router.get("/media",response_model=list[MediaRead])
-def list_media(q:str|None=None,media_type:str|None=None,limit:int=Query(60,ge=1,le=200),offset:int=Query(0,ge=0),db:Session=Depends(get_db)):
-    stmt=select(Media).order_by(Media.id.desc()).limit(limit).offset(offset)
-    if q: stmt=stmt.where(Media.title.ilike(f"%{q}%"))
-    if media_type in ("movie","tv"): stmt=stmt.where(Media.media_type==media_type)
-    return db.scalars(stmt).all()
-@router.get("/media/{media_id}",response_model=MediaDetailRead)
-def media_detail(media_id:int,db:Session=Depends(get_db)):
-    row=db.scalar(select(Media).options(selectinload(Media.sources).selectinload(SourceItem.source)).where(Media.id==media_id))
-    if not row: raise HTTPException(404,"Media not found")
-    return row
-@router.post("/media/{media_id}/enrich")
-async def enrich(media_id:int,db:Session=Depends(get_db)):
-    row=db.get(Media,media_id)
-    if not row: raise HTTPException(404,"Media not found")
+    db = SessionLocal()
     try:
-        result=await enrich_media(db,row)
-        return {"matched":result.matched,"tmdb_id":result.tmdb_id,"message":result.message}
-    except RuntimeError as exc:
-        raise HTTPException(503,str(exc)) from exc
+        yield db
+    finally:
+        db.close()
+
+@router.get("/sources", response_model=list[SourceRead])
+def list_sources(db: Session = Depends(get_db)):
+    return db.scalars(select(Source).order_by(Source.id)).all()
+
+@router.post("/sources", response_model=SourceRead, status_code=201)
+def create_source(payload: SourceCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(Source).where(Source.name == payload.name)):
+        raise HTTPException(409, "A source with this name already exists")
+    row = Source(name=payload.name, base_url=str(payload.base_url), enabled=payload.enabled)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+@router.delete("/sources/{source_id}", status_code=204)
+def delete_source(source_id: int, db: Session = Depends(get_db)):
+    row = db.get(Source, source_id)
+    if not row:
+        raise HTTPException(404, "Source not found")
+    db.delete(row)
+    db.commit()
+
+@router.post("/sources/{source_id}/collect")
+async def collect(source_id: int, pages: int = Query(1, ge=1, le=100),
+                  db: Session = Depends(get_db)):
+    row = db.get(Source, source_id)
+    if not row:
+        raise HTTPException(404, "Source not found")
+    if not row.enabled:
+        raise HTTPException(409, "Source is disabled")
+    try:
+        return await collect_source(db, row, pages)
     except Exception as exc:
-        db.rollback();raise HTTPException(502,f"TMDB enrichment failed: {exc}") from exc
+        db.rollback()
+        raise HTTPException(502, f"Catalog collection failed: {exc}") from exc
+
+@router.get("/media", response_model=list[MediaRead])
+def list_media(q: str | None = None, media_type: str | None = None,
+               enrichment_status: str | None = None,
+               limit: int = Query(60, ge=1, le=200), offset: int = Query(0, ge=0),
+               db: Session = Depends(get_db)):
+    stmt = select(Media).order_by(Media.id.desc()).limit(limit).offset(offset)
+    if q:
+        stmt = stmt.where(Media.title.ilike(f"%{q}%"))
+    if media_type in ("movie", "tv"):
+        stmt = stmt.where(Media.media_type == media_type)
+    if enrichment_status in {"pending", "processing", "review", "matched", "failed", "rejected"}:
+        stmt = stmt.where(Media.enrichment_status == enrichment_status)
+    return db.scalars(stmt).all()
+
+@router.get("/media/{media_id}", response_model=MediaDetailRead)
+def media_detail(media_id: int, db: Session = Depends(get_db)):
+    row = db.scalar(select(Media).options(
+        selectinload(Media.sources).selectinload(SourceItem.source)
+    ).where(Media.id == media_id))
+    if not row:
+        raise HTTPException(404, "Media not found")
+    return row
+
+@router.post("/media/{media_id}/enrich")
+async def enrich(media_id: int, db: Session = Depends(get_db)):
+    row = db.get(Media, media_id)
+    if not row:
+        raise HTTPException(404, "Media not found")
+    try:
+        result = await enrich_media(db, row)
+        return {"matched": result.matched, "tmdb_id": result.tmdb_id,
+                "message": result.message, "status": result.status,
+                "candidates": result.candidates}
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"TMDB enrichment failed: {exc}") from exc
+
+@router.post("/enrichment/bulk")
+async def bulk_enrich(limit: int = Query(20, ge=1, le=20), db: Session = Depends(get_db)):
+    if not get_settings().tmdb_api_key:
+        raise HTTPException(503, "TMDB_API_KEY is not configured")
+    rows = db.scalars(select(Media).where(
+        Media.tmdb_id.is_(None),
+        Media.enrichment_status.in_(["pending", "failed"])
+    ).order_by(Media.id).limit(limit)).all()
+    result = {"processed": 0, "matched": 0, "review": 0, "failed": 0}
+    for row in rows:
+        try:
+            item = await enrich_media(db, row)
+            result["processed"] += 1
+            if item.status == "matched":
+                result["matched"] += 1
+            elif item.status == "review":
+                result["review"] += 1
+            else:
+                result["failed"] += 1
+        except Exception:
+            result["processed"] += 1
+            result["failed"] += 1
+    result["remaining"] = db.scalar(select(func.count(Media.id)).where(
+        Media.tmdb_id.is_(None),
+        Media.enrichment_status.in_(["pending", "failed"])
+    )) or 0
+    return result
+
+@router.get("/enrichment/review", response_model=list[CandidateRead])
+def review_candidates(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
+    rows = db.execute(select(EnrichmentCandidate, Media.title, Media.year).join(
+        Media, Media.id == EnrichmentCandidate.media_id
+    ).where(EnrichmentCandidate.status == "pending").order_by(
+        EnrichmentCandidate.created_at.desc()
+    ).limit(limit)).all()
+    return [{
+        "id": candidate.id, "media_id": candidate.media_id, "tmdb_id": candidate.tmdb_id,
+        "title": candidate.title, "year": candidate.year, "overview": candidate.overview,
+        "poster_path": candidate.poster_path, "media_title": media_title, "media_year": media_year
+    } for candidate, media_title, media_year in rows]
+
+@router.post("/enrichment/candidates/{candidate_id}/reject")
+def reject_candidate(candidate_id: int, db: Session = Depends(get_db)):
+    candidate = db.get(EnrichmentCandidate, candidate_id)
+    if not candidate or candidate.status != "pending":
+        raise HTTPException(404, "Pending candidate not found")
+    candidate.status = "rejected"
+    media = db.get(Media, candidate.media_id)
+    remaining = db.scalar(select(func.count(EnrichmentCandidate.id)).where(
+        EnrichmentCandidate.media_id == candidate.media_id,
+        EnrichmentCandidate.status == "pending",
+        EnrichmentCandidate.id != candidate.id
+    )) or 0
+    if media and not remaining:
+        media.enrichment_status = "rejected"
+        media.enrichment_error = "All suggested TMDB candidates were rejected"
+    db.commit()
+    return {"rejected": True, "remaining_candidates": remaining}
+
+@router.post("/enrichment/candidates/{candidate_id}/accept")
+async def confirm_candidate(candidate_id: int, db: Session = Depends(get_db)):
+    candidate = db.get(EnrichmentCandidate, candidate_id)
+    if not candidate or candidate.status != "pending":
+        raise HTTPException(404, "Pending candidate not found")
+    try:
+        result = await accept_candidate(db, candidate)
+        return {"matched": result.matched, "tmdb_id": result.tmdb_id, "message": result.message}
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(502, f"TMDB confirmation failed: {exc}") from exc
+
 @router.get("/stats")
-def stats(db:Session=Depends(get_db)):
-    return {"media":db.scalar(select(func.count(Media.id))) or 0,
-            "sources":db.scalar(select(func.count(Source.id))) or 0,
-            "source_items":db.scalar(select(func.count(SourceItem.id))) or 0}
+def stats(db: Session = Depends(get_db)):
+    return {
+        "media": db.scalar(select(func.count(Media.id))) or 0,
+        "sources": db.scalar(select(func.count(Source.id))) or 0,
+        "source_items": db.scalar(select(func.count(SourceItem.id))) or 0,
+        "enrichment_pending": db.scalar(select(func.count(Media.id)).where(
+            Media.enrichment_status == "pending", Media.tmdb_id.is_(None))) or 0,
+        "enrichment_review": db.scalar(select(func.count(Media.id)).where(
+            Media.enrichment_status == "review")) or 0,
+        "enrichment_failed": db.scalar(select(func.count(Media.id)).where(
+            Media.enrichment_status == "failed")) or 0,
+        "enrichment_matched": db.scalar(select(func.count(Media.id)).where(
+            Media.enrichment_status == "matched")) or 0,
+        "enrichment_rejected": db.scalar(select(func.count(Media.id)).where(
+            Media.enrichment_status == "rejected")) or 0,
+    }
