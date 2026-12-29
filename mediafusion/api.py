@@ -24,7 +24,11 @@ def get_db():
 def get_automation(db: Session = Depends(get_db)):
     return schedule_payload(db)
 
-@router.get("/automation/runs")\ndef get_automation_runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):\n    return list_runs(db, limit)\n\n@router.put("/automation")
+@router.get("/automation/runs")
+def get_automation_runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return list_runs(db, limit)
+
+@router.put("/automation")
 def put_automation(payload: ScheduleUpdate):
     values = payload.model_dump(exclude_unset=True, exclude_none=True)
     if not values:
