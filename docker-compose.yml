@@ -1,0 +1,8 @@
+services:
+  mediafusion:
+    build: .
+    container_name: mediafusion
+    restart: unless-stopped
+    ports: ["18090:8000"]
+    env_file: [.env]
+    volumes: ["./data:/app/data"]
