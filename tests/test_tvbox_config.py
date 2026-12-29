@@ -62,3 +62,36 @@ def test_json_comment_parser_preserves_escaped_quotes_before_comment_markers():
 def test_json_parser_strips_utf8_bom():
     raw = '\ufeff{"sites":[{"key":"a","name":"A","type":1,"api":"https://example.org/api"}]}'
     assert parse_tvbox_config(raw)[0].name == "A"
+
+
+def test_tvbox_config_sync_tracks_added_and_removed_sites(tmp_path, monkeypatch):
+    import asyncio
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+    from mediafusion import tvbox_sync
+    from mediafusion.database import Base
+    from mediafusion.models import Source, TVBoxConfig, TVBoxSiteConfig
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'tvbox-sync.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    site_a = {"key":"a","name":"A","site_type":1,"api":"https://example.org/a","adapter":"maccms_json","supported":True,"reason":"ok","searchable":True,"quick_search":False,"filterable":False,"ext_json":None,"raw_json":"{}"}
+    site_b = {"key":"b","name":"B","site_type":1,"api":"https://example.org/b","adapter":"maccms_json","supported":True,"reason":"ok","searchable":True,"quick_search":False,"filterable":False,"ext_json":None,"raw_json":"{}"}
+    site_c = {"key":"c","name":"C","site_type":1,"api":"https://example.org/c","adapter":"maccms_json","supported":True,"reason":"ok","searchable":True,"quick_search":False,"filterable":False,"ext_json":None,"raw_json":"{}"}
+    docs = iter([{"config_name":"one","sites":[site_a,site_b]},{"config_name":"two","sites":[site_a,site_c]}])
+    async def fake_fetch(*args, **kwargs):
+        return next(docs)
+    monkeypatch.setattr(tvbox_sync, "fetch_tvbox_document", fake_fetch)
+    with factory() as session:
+        config = TVBoxConfig(config_url="https://example.org/config.json", sync_enabled=True)
+        session.add(config)
+        session.commit()
+        first = asyncio.run(tvbox_sync.sync_config(session, config.id))
+        assert len(first["created"]) == 2
+        second = asyncio.run(tvbox_sync.sync_config(session, config.id))
+        assert len(second["created"]) == 1
+        assert len(second["removed"]) == 1
+        rows = session.scalars(select(TVBoxSiteConfig).order_by(TVBoxSiteConfig.site_key)).all()
+        assert {row.site_key: row.present for row in rows} == {"a": True, "b": False, "c": True}
+        assert session.scalar(select(Source).where(Source.base_url == site_b["api"])) is not None
+    engine.dispose()

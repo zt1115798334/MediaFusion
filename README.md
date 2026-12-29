@@ -6,7 +6,7 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 
 - Source registry, SQLite persistence, and REST APIs.
 - Common TVBox/MacCMS JSON VOD list adapter (ac=list&pg=N).
-- TVBox configuration discovery: parse and persist site metadata, import/reuse compatible CMS JSON endpoints, then immediately collect selected catalogs (up to 100 pages per source, stopping at an empty page), deduplicate records, and start a TMDB enrichment batch.
+- TVBox configuration discovery: parse and persist site metadata, import/reuse compatible CMS JSON endpoints, then immediately collect selected catalogs (up to 100 pages per source, stopping at an empty page), deduplicate records, and start a TMDB enrichment batch. Saved configs can optionally synchronize on an independent schedule, discovering new and removed CMS sites without deleting historical catalog records.
 - Canonical media records with source-specific detail and playback references.
 - Conservative deduplication by normalized title, media type, and exact year.
 - Responsive poster wall, search, movie/series filters, source management, and manual collection.
