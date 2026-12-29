@@ -341,3 +341,8 @@ nav{gap:4px}
 .tvbox-site small{overflow-wrap:anywhere;color:var(--muted,#929baa);font-size:11px}.tvbox-site em{font-size:11px;font-style:normal;color:#79c49b;white-space:nowrap}
 .tvbox-site.unsupported{opacity:.7}.tvbox-site.unsupported em{color:#d8ae72}
 @media(max-width:560px){.tvbox-import-row{flex-direction:column}.tvbox-import-row button{width:100%}}
+
+.tvbox-site-wrap{min-width:0}.tvbox-inspect{margin:6px 0 10px 12px;padding:7px 11px;font-size:11px}
+.tvbox-inspection{margin:0 0 12px;padding:12px 14px;border:1px solid var(--line,#292f3a);border-radius:8px;background:#0b1018;color:var(--text,#edf0f4);font-size:12px}
+.tvbox-inspection strong{display:block;margin-bottom:6px;color:#d8b77f}.tvbox-inspection p{margin:6px 0;color:var(--muted,#929baa);line-height:1.55;overflow-wrap:anywhere}
+.tvbox-inspection small{display:block;margin-top:5px;color:var(--muted,#929baa);overflow-wrap:anywhere}

@@ -9,10 +9,11 @@ from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem, TVBoxConfig, TVBoxSiteConfig
-from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest)
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest, TVBoxSpiderInspectRequest)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
 from mediafusion.tvbox_persistence import fetch_tvbox_document
+from mediafusion.spider_inspector import download_and_inspect_spider_jar
 
 router = APIRouter()
 
@@ -69,6 +70,34 @@ async def preview_tvbox_config(payload: TVBoxConfigRequest):
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(502, f"读取 TVBox 配置失败：{exc}") from exc
+
+
+@router.post("/sources/tvbox-config/spider-inspect")
+async def inspect_tvbox_spider(payload: TVBoxSpiderInspectRequest):
+    try:
+        document = await fetch_tvbox_document(str(payload.config_url), get_settings().http_timeout_seconds)
+        site = next((item for item in document["sites"] if item["key"] == payload.site_key), None)
+        if site is None:
+            raise HTTPException(404, "配置中不存在这个站点")
+        if site["adapter"] != "tvbox_spider":
+            raise HTTPException(400, "当前站点不是 csp_ 类型的 JAR Spider")
+        jar_url = site.get("jar_url") or document.get("spider_url")
+        if not jar_url:
+            raise HTTPException(400, "配置没有提供 Spider JAR 地址")
+        result = await download_and_inspect_spider_jar(
+            jar_url, site["api"], get_settings().artwork_dir.parent / "spider-jars",
+            get_settings().http_timeout_seconds,
+        )
+        result["site_key"] = site["key"]
+        result["site_name"] = site["name"]
+        result["jar_url"] = jar_url
+        return result
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Spider JAR 检查失败：{exc}") from exc
 
 
 @router.post("/sources/tvbox-config/import")

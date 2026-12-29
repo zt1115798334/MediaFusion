@@ -37,7 +37,7 @@ def _strip_json_comments(source: str) -> str:
             output.append(char)
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
@@ -72,7 +72,7 @@ def _remove_trailing_commas(source: str) -> str:
             output.append(char)
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
@@ -93,7 +93,7 @@ def _remove_trailing_commas(source: str) -> str:
 
 
 def parse_tvbox_config(raw: str) -> list[TVBoxSite]:
-    cleaned = _remove_trailing_commas(_strip_json_comments(raw.lstrip("\\ufeff")))
+    cleaned = _remove_trailing_commas(_strip_json_comments(raw.lstrip("\ufeff")))
     try:
         payload = json.loads(cleaned)
     except json.JSONDecodeError as exc:

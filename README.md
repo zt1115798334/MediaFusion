@@ -6,7 +6,8 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 
 - Source registry, SQLite persistence, and REST APIs.
 - Common TVBox/MacCMS JSON VOD list adapter (ac=list&pg=N).
-- TVBox configuration discovery: parse `sites`, classify CMS/Spider/script/live entries, and bulk-import compatible CMS endpoints without executing untrusted Spider code.
+- TVBox configuration discovery: parse and persist site metadata, classify CMS/Spider/script/live entries, and bulk-import compatible CMS endpoints without executing untrusted Spider code.
+- Static Spider JAR preflight: HTTPS-only download, size limits, SHA-256 cache, class/Android-reference inspection, and no third-party code execution.
 - Canonical media records with source-specific detail and playback references.
 - Conservative deduplication by normalized title, media type, and exact year.
 - Responsive poster wall, search, movie/series filters, source management, and manual collection.
