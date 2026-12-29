@@ -1,6 +1,7 @@
 import pytest
 
 from mediafusion.tvbox_config import parse_tvbox_config
+from mediafusion.tvbox_persistence import parse_tvbox_document
 
 
 def test_parse_tvbox_config_with_comments_and_trailing_commas():
@@ -34,8 +35,6 @@ def test_invalid_config_is_rejected():
     with pytest.raises(ValueError, match="sites"):
         parse_tvbox_config('{"spider":"x"}')
 
-
-from mediafusion.tvbox_persistence import parse_tvbox_document
 
 
 def test_persistable_document_keeps_spider_ext_and_site_capabilities():
