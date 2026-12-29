@@ -18,6 +18,7 @@ class MediaRead(BaseModel):
     tmdb_id:int|None
     overview:str|None
     poster_path:str|None
+    backdrop_path:str|None
 class MediaSourceRead(BaseModel):
     model_config=ConfigDict(from_attributes=True)
     id:int

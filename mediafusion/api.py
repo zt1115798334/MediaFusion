@@ -1,10 +1,11 @@
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import func,select
 from sqlalchemy.orm import Session,selectinload
+from mediafusion.collector import collect_source
 from mediafusion.database import SessionLocal
+from mediafusion.enrichment import enrich_media
 from mediafusion.models import Media,Source,SourceItem
 from mediafusion.schemas import MediaDetailRead,MediaRead,SourceCreate,SourceRead
-from mediafusion.collector import collect_source
 router=APIRouter()
 def get_db():
     db=SessionLocal()
@@ -43,6 +44,17 @@ def media_detail(media_id:int,db:Session=Depends(get_db)):
     row=db.scalar(select(Media).options(selectinload(Media.sources).selectinload(SourceItem.source)).where(Media.id==media_id))
     if not row: raise HTTPException(404,"Media not found")
     return row
+@router.post("/media/{media_id}/enrich")
+async def enrich(media_id:int,db:Session=Depends(get_db)):
+    row=db.get(Media,media_id)
+    if not row: raise HTTPException(404,"Media not found")
+    try:
+        result=await enrich_media(db,row)
+        return {"matched":result.matched,"tmdb_id":result.tmdb_id,"message":result.message}
+    except RuntimeError as exc:
+        raise HTTPException(503,str(exc)) from exc
+    except Exception as exc:
+        db.rollback();raise HTTPException(502,f"TMDB enrichment failed: {exc}") from exc
 @router.get("/stats")
 def stats(db:Session=Depends(get_db)):
     return {"media":db.scalar(select(func.count(Media.id))) or 0,

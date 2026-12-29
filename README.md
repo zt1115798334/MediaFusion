@@ -8,10 +8,15 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - Common TVBox/MacCMS JSON VOD list adapter (ac=list&pg=N).
 - Canonical media records with source-specific detail and playback references.
 - Conservative deduplication by normalized title, media type, and exact year.
-- Media detail endpoint showing linked source entries.
-- Responsive poster wall with search, movie/series filters, source management, and manual collection trigger.
-- Optional TMDB provider boundary, Docker Compose, and CI test workflow.
+- Responsive poster wall with search, movie/series filters, source management, and manual collection.
+- Optional TMDB matching with exact normalized title and year safeguards.
+- Local poster/backdrop caching from TMDB's image CDN.
+- Docker Compose deployment and automated tests.
 
-JavaScript/JAR Spider execution, automatic TMDB enrichment, artwork caching, and richer metadata review are future milestones. JavSP informed architectural research only; its source code is not copied.
+## Setup
 
-See docs/QUICKSTART.md and docs/ARCHITECTURE.md.
+Copy .env.example to .env. Set TMDB_API_KEY to enable manual metadata enrichment. Run `docker compose up -d --build`, then open http://localhost:18090. API documentation is at /docs.
+
+See docs/QUICKSTART.md, docs/ARCHITECTURE.md, and docs/TMDB_AND_ARTWORK.md.
+
+JavaScript/JAR Spider execution, automated bulk enrichment, and richer metadata review remain future work. JavSP informed architectural research only; its source code is not copied.
