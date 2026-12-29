@@ -113,13 +113,14 @@ $("#tvbox-preview").onclick=async()=>{
         const imported=await req(API+"/sources/tvbox-config/import",{method:"POST",body:JSON.stringify({config_url:url,site_keys:keys})});
         const execution=imported.execution||{};
         if(execution.status==="busy"){
-          toast("配置已导入，但已有自动任务运行；请稍后在刮削中心执行一次采集");
+          toast("配置已导入，但已有任务运行；本次采集未启动，请稍后手动执行");
+          importButton.textContent="已导入，等待采集";
         }else{
           const collection=execution.collection||{},enrichment=execution.enrichment||{};
           toast("导入并采集完成：新增 "+(collection.created||0)+" 部，关联 "+(collection.linked||0)+" 条；TMDB 处理 "+(enrichment.processed||0)+" 部");
         }
         await sources();await stats();await load(true);await review();
-        importButton.textContent="导入并采集完成";
+        if(execution.status!=="busy")importButton.textContent="导入并采集完成";
       }catch(e){toast("导入失败："+e.message);importButton.disabled=false;importButton.textContent="重新导入"}
     });
   }catch(e){host.innerHTML='<p class="error">解析失败：'+esc(e.message)+'</p>'}

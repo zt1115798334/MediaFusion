@@ -111,8 +111,6 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
         # Reuse an existing source by exact API URL first. A name collision with
         # a different API must not silently attach the wrong catalog endpoint.
         existing = db.scalar(select(Source).where(Source.base_url == site["api"]))
-        if existing is None:
-            existing = db.scalar(select(Source).where(Source.name == site["name"][:120]))
         if existing:
             site_row.source_id = existing.id
             source_ids.append(existing.id)
@@ -141,7 +139,9 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
         })
 
     db.commit()
-    execution = await run_cycle("tvbox_import", source_ids=sorted(set(source_ids)))
+    execution = await run_cycle(
+        "tvbox_import", source_ids=sorted(set(source_ids)), pages_override=100
+    )
     return {
         "config_id": config.id,
         "config_name": config.config_name,

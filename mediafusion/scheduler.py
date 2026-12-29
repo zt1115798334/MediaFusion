@@ -115,7 +115,21 @@ async def _collect_with_retry(session: Session, source: Source, pages: int) -> t
     raise last_error
 
 
-async def run_cycle(trigger: str = "scheduled", source_ids: list[int] | None = None) -> dict:
+def _eligible_source_query(source_ids: list[int] | None = None):
+    query = select(Source).where(
+        Source.enabled.is_(True),
+        Source.consecutive_failures < AUTO_PAUSE_FAILURES,
+    )
+    if source_ids is not None:
+        query = query.where(Source.id.in_(source_ids))
+    return query.order_by(Source.id)
+
+
+async def run_cycle(
+    trigger: str = "scheduled",
+    source_ids: list[int] | None = None,
+    pages_override: int | None = None,
+) -> dict:
     if scheduler_lock.locked():
         return {"status": "busy", "message": "An automation task is already running"}
     async with scheduler_lock:
@@ -132,15 +146,9 @@ async def run_cycle(trigger: str = "scheduled", source_ids: list[int] | None = N
             config.last_status = "running"
             config.last_error = None
             session.commit()
-            pages = config.pages_per_source
+            pages = max(1, min(pages_override or config.pages_per_source, 100))
             batch_size = config.enrichment_batch_size
-            source_query = select(Source).where(
-                Source.enabled.is_(True),
-                Source.consecutive_failures < AUTO_PAUSE_FAILURES,
-            )
-            if source_ids is not None:
-                source_query = source_query.where(Source.id.in_(source_ids))
-            sources = session.scalars(source_query.order_by(Source.id)).all()
+            sources = session.scalars(_eligible_source_query(source_ids)).all()
             result = {
                 "trigger": trigger,
                 "sources": 0,
