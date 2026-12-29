@@ -170,7 +170,16 @@ async def fetch_tvbox_config(url: str, timeout: float = 20) -> list[TVBoxSite]:
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
         response = await client.get(url, headers={"User-Agent": "MediaFusion/0.4"})
         response.raise_for_status()
-        return parse_tvbox_config(response.text)
+        sites = parse_tvbox_config(response.text)
+        for site in sites:
+            if not site.supported:
+                continue
+            try:
+                await asyncio.to_thread(_validate_public_url, site.api)
+            except ValueError as exc:
+                site.supported = False
+                site.reason = f"API 地址不可采集：{exc}"
+        return sites
 
 
 def site_payload(site: TVBoxSite) -> dict:
