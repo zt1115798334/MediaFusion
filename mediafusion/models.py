@@ -58,6 +58,40 @@ class EnrichmentCandidate(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     media: Mapped[Media] = relationship(back_populates="enrichment_candidates")
 
+class Season(Base):
+    __tablename__ = "seasons"
+    __table_args__ = (UniqueConstraint("media_id", "season_number", name="uq_media_season_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    media_id: Mapped[int] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    tmdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    season_number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(500))
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    poster_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    air_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    episode_count: Mapped[int] = mapped_column(Integer, default=0)
+    vote_average: Mapped[float | None] = mapped_column(Float, nullable=True)
+    episodes: Mapped[list["Episode"]] = relationship(
+        back_populates="season", cascade="all, delete-orphan"
+    )
+
+
+class Episode(Base):
+    __tablename__ = "episodes"
+    __table_args__ = (UniqueConstraint("season_id", "episode_number", name="uq_season_episode_number"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    season_id: Mapped[int] = mapped_column(ForeignKey("seasons.id", ondelete="CASCADE"), index=True)
+    tmdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    episode_number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(500))
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    air_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    runtime: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    still_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    vote_average: Mapped[float | None] = mapped_column(Float, nullable=True)
+    season: Mapped[Season] = relationship(back_populates="episodes")
+
+
 class SourceItem(Base):
     __tablename__ = "source_items"
     __table_args__ = (UniqueConstraint("source_id", "external_id", name="uq_source_external_id"),)

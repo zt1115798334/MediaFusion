@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import date
 import httpx
 
+
 @dataclass(frozen=True, slots=True)
 class TMDBCandidate:
     tmdb_id: int
@@ -12,6 +13,42 @@ class TMDBCandidate:
     poster_path: str | None
     backdrop_path: str | None
     vote_average: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TMDBSeasonSummary:
+    tmdb_id: int
+    season_number: int
+    name: str
+    overview: str | None
+    poster_path: str | None
+    air_date: str | None
+    episode_count: int
+    vote_average: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class TMDBEpisode:
+    tmdb_id: int
+    episode_number: int
+    name: str
+    overview: str | None
+    air_date: str | None
+    runtime: int | None
+    still_path: str | None
+    vote_average: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class TMDBSeasonDetails:
+    tmdb_id: int
+    season_number: int
+    name: str
+    overview: str | None
+    poster_path: str | None
+    air_date: str | None
+    episodes: list[TMDBEpisode]
+
 
 @dataclass(frozen=True, slots=True)
 class TMDBMetadata:
@@ -31,6 +68,8 @@ class TMDBMetadata:
     vote_count: int | None
     director: str | None
     cast: list[str]
+    seasons: list[TMDBSeasonSummary]
+
 
 class TMDBClient:
     def __init__(self, api_key: str, base_url: str = "https://api.themoviedb.org/3",
@@ -58,6 +97,21 @@ class TMDBClient:
             return date.fromisoformat(value).year if value else None
         except (TypeError, ValueError):
             return None
+
+    @staticmethod
+    def _season_summary(row: dict) -> TMDBSeasonSummary | None:
+        if not isinstance(row, dict) or row.get("season_number") is None:
+            return None
+        return TMDBSeasonSummary(
+            tmdb_id=int(row.get("id") or 0),
+            season_number=int(row["season_number"]),
+            name=str(row.get("name") or f"Season {row['season_number']}"),
+            overview=row.get("overview") or None,
+            poster_path=row.get("poster_path"),
+            air_date=row.get("air_date") or None,
+            episode_count=int(row.get("episode_count") or 0),
+            vote_average=float(row["vote_average"]) if row.get("vote_average") is not None else None,
+        )
 
     async def search(self, media_type: str, query: str) -> list[TMDBCandidate]:
         if media_type not in {"movie", "tv"}:
@@ -97,6 +151,12 @@ class TMDBClient:
         runtime = payload.get("runtime") if is_movie else (
             (payload.get("episode_run_time") or [None])[0]
         )
+        seasons = []
+        if not is_movie:
+            seasons = [
+                summary for row in payload.get("seasons", [])
+                if (summary := self._season_summary(row)) is not None
+            ]
         return TMDBMetadata(
             tmdb_id=int(payload["id"]), title=str(title),
             original_title=payload.get("original_title") if is_movie else payload.get("original_name"),
@@ -107,4 +167,35 @@ class TMDBClient:
             runtime=int(runtime) if runtime else None,
             vote_average=float(payload["vote_average"]) if payload.get("vote_average") is not None else None,
             vote_count=int(payload["vote_count"]) if payload.get("vote_count") is not None else None,
-            director=", ".join(dict.fromkeys(directors)) or None, cast=cast)
+            director=", ".join(dict.fromkeys(directors)) or None, cast=cast, seasons=seasons)
+
+    async def season_details(self, tmdb_id: int, season_number: int) -> TMDBSeasonDetails:
+        if season_number < 0:
+            raise ValueError("Season number must be zero or greater")
+        payload = await self._get(f"tv/{tmdb_id}/season/{season_number}")
+        if payload.get("season_number") is None:
+            raise ValueError("TMDB season response has no season number")
+        episodes = []
+        for row in payload.get("episodes", []):
+            if not isinstance(row, dict) or row.get("episode_number") is None:
+                continue
+            runtime = row.get("runtime")
+            episodes.append(TMDBEpisode(
+                tmdb_id=int(row.get("id") or 0),
+                episode_number=int(row["episode_number"]),
+                name=str(row.get("name") or f"Episode {row['episode_number']}"),
+                overview=row.get("overview") or None,
+                air_date=row.get("air_date") or None,
+                runtime=int(runtime) if runtime else None,
+                still_path=row.get("still_path"),
+                vote_average=float(row["vote_average"]) if row.get("vote_average") is not None else None,
+            ))
+        return TMDBSeasonDetails(
+            tmdb_id=int(payload.get("id") or 0),
+            season_number=int(payload["season_number"]),
+            name=str(payload.get("name") or f"Season {payload['season_number']}"),
+            overview=payload.get("overview") or None,
+            poster_path=payload.get("poster_path"),
+            air_date=payload.get("air_date") or None,
+            episodes=episodes,
+        )

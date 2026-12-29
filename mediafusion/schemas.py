@@ -56,3 +56,32 @@ class CandidateRead(BaseModel):
     poster_path: str | None
     media_title: str
     media_year: int | None
+
+
+
+class SeasonRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    media_id: int
+    tmdb_id: int | None
+    season_number: int
+    name: str
+    overview: str | None
+    poster_path: str | None
+    air_date: str | None
+    episode_count: int
+    vote_average: float | None
+
+
+class EpisodeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    season_id: int
+    tmdb_id: int | None
+    episode_number: int
+    name: str
+    overview: str | None
+    air_date: str | None
+    runtime: int | None
+    still_path: str | None
+    vote_average: float | None

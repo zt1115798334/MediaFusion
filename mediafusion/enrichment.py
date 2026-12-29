@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from mediafusion.artwork import ArtworkCache
 from mediafusion.config import get_settings
-from mediafusion.models import EnrichmentCandidate, Media
+from mediafusion.models import EnrichmentCandidate, Media, Season
 from mediafusion.normalizers import normalize_title
 from mediafusion.providers.tmdb import TMDBCandidate, TMDBClient
 
@@ -58,6 +58,25 @@ async def _apply_metadata(session: Session, media: Media, client: TMDBClient,
         media.poster_path = poster
     if backdrop:
         media.backdrop_path = backdrop
+    if media.media_type == "tv":
+        for summary in details.seasons:
+            season = session.scalar(select(Season).where(
+                Season.media_id == media.id,
+                Season.season_number == summary.season_number,
+            ))
+            if season is None:
+                season = Season(media_id=media.id, season_number=summary.season_number,
+                                name=summary.name)
+                session.add(season)
+            season.tmdb_id = summary.tmdb_id or None
+            season.name = summary.name
+            season.overview = summary.overview
+            season.air_date = summary.air_date
+            season.episode_count = summary.episode_count
+            season.vote_average = summary.vote_average
+            season_poster = await cache.cache_tmdb_image(summary.poster_path, "w300")
+            if season_poster:
+                season.poster_path = season_poster
     media.enrichment_status = "matched"
     media.enrichment_error = None
     media.enriched_at = datetime.now(timezone.utc)

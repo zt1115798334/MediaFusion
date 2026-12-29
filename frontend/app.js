@@ -8,7 +8,45 @@ function card(m){const p=m.poster_path?'<img loading="lazy" src="'+esc(m.poster_
 async function load(reset=false){if(busy)return;busy=true;if(reset){offset=0;$("#media-grid").innerHTML=""}try{const p=new URLSearchParams({limit:"60",offset:String(offset)});if(type)p.set("media_type",type);const q=$("#search-input").value.trim();if(q)p.set("q",q);const rows=await req(API+"/media?"+p);if(reset&&!rows.length)$("#media-grid").innerHTML='<div class="empty-state">暂无影视条目。请先添加资源站并执行采集。</div>';else $("#media-grid").insertAdjacentHTML("beforeend",rows.map(card).join(""));offset+=rows.length;$("#load-more").hidden=rows.length<60}catch(e){$("#media-grid").innerHTML='<div class="empty-state">加载失败：'+esc(e.message)+'</div>'}finally{busy=false}}
 async function stats(){try{const s=await req(API+"/stats");$("#total-media").textContent=s.media.toLocaleString("zh-CN");$("#enrichment-stats").innerHTML=[["待处理",s.enrichment_pending],["待确认",s.enrichment_review],["已完善",s.enrichment_matched],["失败可重试",s.enrichment_failed],["已排除",s.enrichment_rejected]].map(([label,value])=>'<div class="enrichment-stat"><strong>'+value+'</strong><span>'+label+'</span></div>').join("")}catch{$("#total-media").textContent="0"}}
 function parseList(value){try{return JSON.parse(value||"[]").join("、")}catch{return value||"暂无"}}
-async function detail(id){try{const m=await req(API+"/media/"+id);const links=(m.sources||[]).map(s=>'<a class="play-link" href="'+esc(s.detail_url||s.play_url||"#")+'" target="_blank" rel="noopener"><span>'+esc(s.source?.name||"资源站")+' · '+esc(s.source_title)+'</span><b>打开来源 ↗</b></a>').join("");const poster=m.poster_path?'<img class="detail-poster" src="'+esc(m.poster_path)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<div class="detail-poster detail-placeholder">'+esc((m.title||"M")[0])+'</div>';const backdrop=m.backdrop_path?'<div class="detail-backdrop" style="background-image:linear-gradient(90deg,#131925 0%,#131925aa 60%,transparent),url(\''+esc(m.backdrop_path)+'\')"></div>':'';const status=m.enrichment_status==="review"?"等待人工确认":m.enrichment_status==="failed"?"上次刮削失败":m.enrichment_status==="rejected"?"已排除候选":m.tmdb_id?"TMDB 已匹配 · "+m.tmdb_id:"尚未刮削";$("#detail-content").innerHTML=backdrop+'<div class="detail-layout">'+poster+'<div class="detail-copy"><p class="eyebrow">'+(m.media_type==="tv"?"SERIES":"FEATURE FILM")+' · '+esc(m.year||"年份未知")+'</p><h2>'+esc(m.title)+'</h2>'+(m.tagline?'<p class="tagline">'+esc(m.tagline)+'</p>':"")+'<p>'+esc(m.overview||"暂无剧情简介。")+'</p><div class="metadata-grid">'+[["导演",m.director],["主演",parseList(m.cast)],["类型",parseList(m.genres)],["国家/地区",parseList(m.production_countries)],["片长",m.runtime?m.runtime+" 分钟":""],["TMDB 评分",m.vote_average?m.vote_average.toFixed(1)+" / 10 · "+(m.vote_count||0)+" 票":""]].filter(x=>x[1]).map(x=>'<div><small>'+x[0]+'</small><span>'+esc(x[1])+'</span></div>').join("")+'</div><div class="detail-tools"><span class="tmdb-state">'+esc(status)+'</span><button class="primary-button" data-enrich="'+m.id+'" '+(m.tmdb_id?"disabled":"")+'>'+(m.tmdb_id?"已完成刮削":"✦ TMDB 刮削")+'</button></div><div class="source-links">'+(links||"<p>暂无关联播放源。</p>")+'</div></div></div>';$("#detail-modal").hidden=false}catch(e){toast(e.message)}}
+async function loadSeasons(mediaId){
+  const host=$("#season-browser");
+  if(!host)return;
+  try{
+    const seasons=await req(API+"/media/"+mediaId+"/seasons");
+    if(!seasons.length){
+      host.innerHTML='<p class="season-empty">暂无季信息。请先在刮削中心完成 TMDB 匹配。</p>';
+      return;
+    }
+    host.innerHTML='<div class="season-toolbar"><label>选择季 <select id="season-select">'+seasons.map(s=>'<option value="'+s.season_number+'">'+esc(s.name)+' · '+s.episode_count+' 集</option>').join("")+'</select></label><button class="ghost-button" id="refresh-season">拉取本季分集</button></div><div id="episode-list" class="episode-list"><p class="season-empty">选择季后拉取分集资料。</p></div>';
+  }catch(e){host.innerHTML='<p class="season-empty">读取季信息失败：'+esc(e.message)+'</p>'}
+}
+async function loadEpisodes(mediaId,seasonNumber){
+  const list=$("#episode-list");
+  if(!list)return;
+  list.innerHTML='<p class="season-empty">正在读取分集…</p>';
+  try{
+    let episodes=await req(API+"/media/"+mediaId+"/seasons/"+seasonNumber+"/episodes");
+    if(!episodes.length){
+      const result=await req(API+"/media/"+mediaId+"/seasons/"+seasonNumber+"/refresh",{method:"POST"});
+      episodes=await req(API+"/media/"+mediaId+"/seasons/"+seasonNumber+"/episodes");
+      toast("已更新 "+result.episodes+" 集资料");
+    }
+    list.innerHTML=episodes.length?episodes.map(ep=>'<article class="episode-row">'+(ep.still_path?'<img src="'+esc(ep.still_path)+'" alt="" loading="lazy">':'<div class="episode-placeholder">'+String(ep.episode_number).padStart(2,"0")+'</div>')+'<div class="episode-copy"><strong>'+String(ep.episode_number).padStart(2,"0")+'. '+esc(ep.name)+'</strong><span>'+esc(ep.air_date||"播出日期未知")+(ep.runtime?" · "+ep.runtime+" 分钟":"")+'</span><p>'+esc(ep.overview||"暂无简介")+'</p></div>'+(ep.vote_average?'<b class="episode-rating">'+ep.vote_average.toFixed(1)+'</b>':"")+'</article>').join(""):'<p class="season-empty">该季暂无分集资料。</p>';
+  }catch(e){list.innerHTML='<p class="season-empty">拉取分集失败：'+esc(e.message)+'</p>'}
+}
+async function detail(id){
+  try{
+    const m=await req(API+"/media/"+id);
+    const links=(m.sources||[]).map(s=>'<a class="play-link" href="'+esc(s.detail_url||s.play_url||"#")+'" target="_blank" rel="noopener"><span>'+esc(s.source?.name||"资源站")+' · '+esc(s.source_title)+'</span><b>打开来源 ↗</b></a>').join("");
+    const poster=m.poster_path?'<img class="detail-poster" src="'+esc(m.poster_path)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<div class="detail-poster detail-placeholder">'+esc((m.title||"M")[0])+'</div>';
+    const backdrop=m.backdrop_path?'<div class="detail-backdrop" style="background-image:linear-gradient(90deg,#131925 0%,#131925aa 60%,transparent),url(\''+esc(m.backdrop_path)+'\')"></div>':'';
+    const status=m.enrichment_status==="review"?"等待人工确认":m.enrichment_status==="failed"?"上次刮削失败":m.enrichment_status==="rejected"?"已排除候选":m.tmdb_id?"TMDB 已匹配 · "+m.tmdb_id:"尚未刮削";
+    const seasons=m.media_type==="tv"?'<section class="season-browser" id="season-browser" data-media-id="'+m.id+'"><h3>剧集与分集</h3><p class="season-empty">正在读取季信息…</p></section>':'';
+    $("#detail-content").innerHTML=backdrop+'<div class="detail-layout">'+poster+'<div class="detail-copy"><p class="eyebrow">'+(m.media_type==="tv"?"SERIES":"FEATURE FILM")+' · '+esc(m.year||"年份未知")+'</p><h2>'+esc(m.title)+'</h2>'+(m.tagline?'<p class="tagline">'+esc(m.tagline)+'</p>':'')+'<p>'+esc(m.overview||"暂无剧情简介。")+'</p><div class="metadata-grid">'+[["导演",m.director],["主演",parseList(m.cast)],["类型",parseList(m.genres)],["国家/地区",parseList(m.production_countries)],["片长",m.runtime?m.runtime+" 分钟":""],["TMDB 评分",m.vote_average?m.vote_average.toFixed(1)+" / 10 · "+(m.vote_count||0)+" 票":""]].filter(x=>x[1]).map(x=>'<div><small>'+x[0]+'</small><span>'+esc(x[1])+'</span></div>').join("")+'</div><div class="detail-tools"><span class="tmdb-state">'+esc(status)+'</span><button class="primary-button" data-enrich="'+m.id+'" '+(m.tmdb_id?"disabled":"")+'>'+(m.tmdb_id?"已完成刮削":"✦ TMDB 刮削")+'</button></div><div class="source-links">'+(links||"<p>暂无关联播放源。</p>")+'</div></div></div>'+seasons;
+    $("#detail-modal").hidden=false;
+    if(m.media_type==="tv")await loadSeasons(m.id);
+  }catch(e){toast(e.message)}
+}
 async function sources(){try{const rows=await req(API+"/sources");$("#source-list").innerHTML=rows.length?rows.map(s=>'<div class="source-row"><div class="source-icon">⌁</div><div class="source-info"><strong>'+esc(s.name)+'</strong><small>'+esc(s.base_url)+'</small></div><div class="source-actions"><button class="ghost-button" data-collect="'+s.id+'">开始采集</button><button class="ghost-button" data-delete="'+s.id+'">删除</button></div></div>').join(""):'<div class="empty-state">还没有资源站，点击右上角添加。</div>'}catch(e){$("#source-list").textContent=e.message}}
 async function review(){try{const rows=await req(API+"/enrichment/review");$("#review-list").innerHTML=rows.length?rows.map(c=>'<article class="review-card"><div class="review-original"><small>本地条目</small><strong>'+esc(c.media_title)+'</strong><span>'+esc(c.media_year||"年份未知")+'</span></div><div class="review-arrow">→</div><div class="review-candidate">'+(c.poster_path?'<img src="'+esc(c.poster_path)+'" alt="" loading="lazy">':'<div class="candidate-placeholder">M</div>')+'<div><strong>'+esc(c.title)+'</strong><span>'+esc(c.year||"年份未知")+' · TMDB '+c.tmdb_id+'</span><p>'+esc(c.overview||"暂无简介")+'</p></div></div><div class="review-actions"><button class="primary-button" data-accept="'+c.id+'">确认匹配</button><button class="ghost-button" data-reject="'+c.id+'">不匹配</button></div></article>').join(""):'<div class="empty-state">没有待确认项目。模糊匹配不会自动写入资料库。</div>'}catch(e){$("#review-list").innerHTML='<div class="empty-state">读取失败：'+esc(e.message)+'</div>'}}
 function view(v){$("#library-view").hidden=v!=="library";$("#sources-view").hidden=v!=="sources";$("#enrichment-view").hidden=v!=="enrichment";document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.view===v));if(v==="sources")sources();if(v==="enrichment"){stats();review()}}
@@ -18,7 +56,20 @@ $("#search-input").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>load(tr
 $("#search-input").onkeydown=e=>{if(e.key==="Enter")load(true)};
 $("#load-more").onclick=()=>load();
 $("#media-grid").onclick=e=>{const c=e.target.closest("[data-id]");if(c)detail(c.dataset.id)};
-$("#detail-content").onclick=async e=>{const b=e.target.closest("[data-enrich]");if(!b)return;b.disabled=true;b.textContent="正在匹配…";try{const r=await req(API+"/media/"+b.dataset.enrich+"/enrich",{method:"POST"});toast(r.message);await detail(b.dataset.enrich);await load(true);stats();review()}catch(x){toast("刮削失败："+x.message)}finally{b.disabled=false}};
+$("#detail-content").onclick=async e=>{const b=e.target.closest("[data-enrich]");if(!b)return;b.disabled=true;b.textContent="正在匹配…";try{const r=await req(API+"/media/"+b.dataset.enrich+"/enrich",{method:"POST"});toast(r.message);await detail(b.dataset.enrich);await $("#detail-content").addEventListener("change",e=>{
+  if(e.target.id==="season-select"){
+    const mediaId=$("#season-browser")?.dataset.mediaId;
+    if(mediaId)loadEpisodes(mediaId,e.target.value);
+  }
+});
+$("#detail-content").addEventListener("click",e=>{
+  if(e.target.id==="refresh-season"){
+    const mediaId=$("#season-browser")?.dataset.mediaId;
+    const seasonNumber=$("#season-select")?.value;
+    if(mediaId&&seasonNumber)loadEpisodes(mediaId,seasonNumber);
+  }
+});
+load(true);stats();review()}catch(x){toast("刮削失败："+x.message)}finally{b.disabled=false}};
 $("#bulk-enrich").onclick=async()=>{const b=$("#bulk-enrich");b.disabled=true;b.textContent="正在批量刮削…";try{const r=await req(API+"/enrichment/bulk?limit=20",{method:"POST"});toast("处理 "+r.processed+" 部：匹配 "+r.matched+"，待确认 "+r.review+"，失败 "+r.failed+"；剩余 "+r.remaining);await stats();await review();await load(true)}catch(e){toast("批量刮削失败："+e.message)}finally{b.disabled=false;b.textContent="✦ 批量刮削 20 部"}};
 $("#refresh-review").onclick=review;
 $("#review-list").onclick=async e=>{const accept=e.target.closest("[data-accept]"),reject=e.target.closest("[data-reject]");if(accept){if(!confirm("确认将这个 TMDB 条目关联到本地影视记录？"))return;accept.disabled=true;accept.textContent="正在确认…";try{const r=await req(API+"/enrichment/candidates/"+accept.dataset.accept+"/accept",{method:"POST"});toast(r.message);await review();await stats();await load(true)}catch(x){toast(x.message);accept.disabled=false;accept.textContent="确认匹配"}}if(reject){reject.disabled=true;try{await req(API+"/enrichment/candidates/"+reject.dataset.reject+"/reject",{method:"POST"});toast("已排除该候选");await review();await stats()}catch(x){toast(x.message);reject.disabled=false}}};

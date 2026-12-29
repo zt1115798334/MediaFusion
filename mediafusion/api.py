@@ -5,8 +5,9 @@ from mediafusion.collector import collect_source
 from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
-from mediafusion.models import EnrichmentCandidate, Media, Source, SourceItem
-from mediafusion.schemas import CandidateRead, MediaDetailRead, MediaRead, SourceCreate, SourceRead
+from mediafusion.seasons import refresh_season_episodes
+from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead)
 
 router = APIRouter()
 
@@ -163,6 +164,47 @@ async def confirm_candidate(candidate_id: int, db: Session = Depends(get_db)):
     except Exception as exc:
         db.rollback()
         raise HTTPException(502, f"TMDB confirmation failed: {exc}") from exc
+
+@router.get("/media/{media_id}/seasons", response_model=list[SeasonRead])
+def list_media_seasons(media_id: int, db: Session = Depends(get_db)):
+    media = db.get(Media, media_id)
+    if not media:
+        raise HTTPException(404, "Media not found")
+    return db.scalars(select(Season).where(
+        Season.media_id == media_id
+    ).order_by(Season.season_number)).all()
+
+
+@router.get("/media/{media_id}/seasons/{season_number}/episodes",
+            response_model=list[EpisodeRead])
+def list_season_episodes(media_id: int, season_number: int, db: Session = Depends(get_db)):
+    season = db.scalar(select(Season).where(
+        Season.media_id == media_id,
+        Season.season_number == season_number,
+    ))
+    if not season:
+        raise HTTPException(404, "Season not found")
+    return db.scalars(select(Episode).where(
+        Episode.season_id == season.id
+    ).order_by(Episode.episode_number)).all()
+
+
+@router.post("/media/{media_id}/seasons/{season_number}/refresh")
+async def refresh_media_season(media_id: int, season_number: int, db: Session = Depends(get_db)):
+    media = db.get(Media, media_id)
+    if not media:
+        raise HTTPException(404, "Media not found")
+    try:
+        count = await refresh_season_episodes(db, media, season_number)
+        return {"media_id": media_id, "season_number": season_number, "episodes": count}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(502, f"TMDB season refresh failed: {exc}") from exc
+
 
 @router.get("/stats")
 def stats(db: Session = Depends(get_db)):
