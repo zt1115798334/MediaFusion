@@ -20,7 +20,7 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 
 - **[完整使用说明](docs/USER_GUIDE.md)** — deployment, source setup, collection, TMDB scraping, scheduled tasks, source health, cache, backup/restore, and troubleshooting.
 - [Quick start](docs/QUICKSTART.md)
-- [Architecture](docs/ARCHITECTURE.md)
+- [页面设计规范](docs/DESIGN_SYSTEM.md) — 视觉方向、颜色、排版、间距与交互规范（参考 unslop 并保留 CC BY 4.0 致谢）\n- [Architecture](docs/ARCHITECTURE.md)
 - [TMDB metadata and artwork cache](docs/TMDB_AND_ARTWORK.md)
 
 ## Quick start
