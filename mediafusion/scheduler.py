@@ -118,9 +118,13 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                             result["enrichment"]["processed"] += 1
                             key = enriched.status if enriched.status in ("matched", "review") else "failed"
                             result["enrichment"][key] += 1
-                        except Exception:
+                        except Exception as exc:
+                            session.rollback()
                             result["enrichment"]["processed"] += 1
                             result["enrichment"]["failed"] += 1
+                            result.setdefault("enrichment_errors", []).append({
+                                "media_id": media_id, "title": media_title, "error": str(exc)[:300],
+                            })
                 else:
                     result["enrichment"]["skipped"] = "TMDB_API_KEY is not configured"
                 row = _config(session)
