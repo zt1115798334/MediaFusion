@@ -18,7 +18,7 @@ async def collect_source(session:Session,source:Source,pages:int=1)->dict:
                 SourceItem.external_id==item.external_id))
             if link:
                 link.source_title=item.title; link.detail_url=item.detail_url
-                stats["skipped"]+=1; continue
+                link.play_url=item.play_url; stats["skipped"]+=1; continue
             cat=item.category.casefold()
             kind="tv" if any(x in cat for x in ("电视剧","连续剧","tv","series")) else "movie"
             match=find_match(session,item.title,kind,item.year)
@@ -28,7 +28,8 @@ async def collect_source(session:Session,source:Source,pages:int=1)->dict:
                     media_type=kind,year=item.year,poster_path=item.poster)
                 session.add(media); session.flush(); stats["created"]+=1
             session.add(SourceItem(source_id=source.id,media_id=media.id,
-                external_id=item.external_id,source_title=item.title,detail_url=item.detail_url))
+                external_id=item.external_id,source_title=item.title,detail_url=item.detail_url,
+                play_url=item.play_url))
             stats["linked"]+=1
         session.commit()
     return stats

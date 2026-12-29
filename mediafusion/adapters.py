@@ -10,6 +10,7 @@ class CatalogItem:
     year: int | None = None
     poster: str | None = None
     detail_url: str | None = None
+    play_url: str | None = None
 
 class TVBoxJSONAdapter:
     """Common TVBox/MacCMS JSON VOD API adapter (ac=list&pg=N)."""
@@ -37,8 +38,10 @@ class TVBoxJSONAdapter:
             except (TypeError,ValueError): year=None
             pic=row.get("vod_pic") or row.get("pic")
             detail=row.get("vod_detail") or row.get("detail_url")
+            play=row.get("vod_play_url") or row.get("play_url")
             items.append(CatalogItem(str(external_id),str(title).strip(),
                 str(row.get("type_name") or row.get("type") or ""),year,
                 urljoin(self.base_url,str(pic)) if pic else None,
-                urljoin(self.base_url,str(detail)) if detail else None))
+                urljoin(self.base_url,str(detail)) if detail else None,
+                str(play) if play else None))
         return items
