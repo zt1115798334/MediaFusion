@@ -267,6 +267,29 @@ async def scheduler_loop() -> None:
                     session.commit()
             if due:
                 await run_cycle("scheduled")
+            if not scheduler_lock.locked():
+                with SessionLocal() as session:
+                    now = _now()
+                    config_ids = session.scalars(select(TVBoxConfig.id).where(
+                        TVBoxConfig.sync_enabled.is_(True),
+                        TVBoxConfig.next_sync_at.is_not(None),
+                        TVBoxConfig.next_sync_at <= now,
+                    ).order_by(TVBoxConfig.id)).all()
+                for config_id in config_ids:
+                    if scheduler_lock.locked():
+                        break
+                    try:
+                        with SessionLocal() as session:
+                            result = await sync_config(
+                                session, config_id, get_settings().http_timeout_seconds
+                            )
+                        if result["source_ids"]:
+                            await run_cycle("tvbox_sync", source_ids=result["source_ids"])
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        with SessionLocal() as session:
+                            mark_sync_failure(session, config_id, exc)
         except asyncio.CancelledError:
             raise
         except Exception:

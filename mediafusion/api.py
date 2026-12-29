@@ -168,6 +168,12 @@ def list_tvbox_configs(db: Session = Depends(get_db)):
         "id": config.id,
         "config_url": config.config_url,
         "config_name": config.config_name,
+        "sync_enabled": config.sync_enabled,
+        "sync_interval_minutes": config.sync_interval_minutes,
+        "last_sync_at": config.last_sync_at.isoformat() if config.last_sync_at else None,
+        "next_sync_at": config.next_sync_at.isoformat() if config.next_sync_at else None,
+        "last_sync_status": config.last_sync_status,
+        "last_sync_error": config.last_sync_error,
         "sites": [{
             "id": site.id,
             "site_key": site.site_key,
@@ -176,6 +182,7 @@ def list_tvbox_configs(db: Session = Depends(get_db)):
             "api": site.api,
             "adapter": site.adapter,
             "supported": site.supported,
+            "present": site.present,
             "reason": site.reason,
             "searchable": site.searchable,
             "quick_search": site.quick_search,
@@ -185,6 +192,43 @@ def list_tvbox_configs(db: Session = Depends(get_db)):
             "raw_config": site.raw_json,
         } for site in config.sites],
     } for config in configs]
+
+
+@router.put("/sources/tvbox-configs/{config_id}/sync-settings")
+def update_tvbox_sync_settings(config_id: int, payload: TVBoxSyncSettings, db: Session = Depends(get_db)):
+    config = db.get(TVBoxConfig, config_id)
+    if config is None:
+        raise HTTPException(404, "TVBox 配置不存在")
+    config.sync_enabled = payload.enabled
+    config.sync_interval_minutes = payload.interval_minutes
+    config.next_sync_at = (
+        datetime.now(timezone.utc) + timedelta(minutes=config.sync_interval_minutes)
+        if config.sync_enabled else None
+    )
+    db.commit()
+    return {
+        "config_id": config.id,
+        "sync_enabled": config.sync_enabled,
+        "sync_interval_minutes": config.sync_interval_minutes,
+        "next_sync_at": config.next_sync_at.isoformat() if config.next_sync_at else None,
+    }
+
+
+@router.post("/sources/tvbox-configs/{config_id}/sync")
+async def sync_tvbox_config_now(config_id: int, db: Session = Depends(get_db)):
+    if scheduler_lock.locked():
+        raise HTTPException(409, "当前已有采集任务运行，请稍后重试")
+    try:
+        result = await sync_config(db, config_id, get_settings().http_timeout_seconds)
+        execution = await run_cycle("tvbox_sync", source_ids=result["source_ids"])
+        result["execution"] = execution
+        return result
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except Exception as exc:
+        db.rollback()
+        mark_sync_failure(db, config_id, exc)
+        raise HTTPException(502, f"同步 TVBox 配置失败：{exc}") from exc
 
 
 @router.get("/sources", response_model=list[SourceRead])
