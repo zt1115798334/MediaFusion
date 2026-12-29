@@ -15,3 +15,12 @@ A matched TV record stores the season index returned by TMDB. Episode details ar
 
 
 Season refreshes upsert episodes by episode number and remove stale cached rows only when TMDB returns a non-empty episode list. An empty upstream response is treated as inconclusive and does not erase previously cached episode metadata. Season-level ratings are refreshed alongside the episode records.
+
+
+## Automatic incremental collection
+
+A single persisted scheduler configuration row controls automatic work. Scheduling is disabled on first install; the operator enables it in the enrichment center and chooses an interval (minimum 15 minutes), pages per enabled source, and an enrichment batch size (maximum 20). The FastAPI lifespan owns one cancellable polling task; it checks the persisted next-run timestamp and exits cleanly on shutdown. A process-local async lock prevents scheduled runs and manual source collection from overlapping.
+
+Each run visits enabled sources in ID order, collects the configured number of catalog pages through the existing adapter, then enriches a bounded batch of pending/failed records when TMDB is configured. Exact-match rules remain unchanged; ambiguous matches remain in the review queue. Per-source failures are recorded without preventing other sources from running. Run status, timestamps, result counters, and the last error are persisted in SQLite. Manual one-shot execution is available independently of the schedule toggle.
+
+The scheduler is process-local and intended for the single-container deployment. Do not scale the API to multiple worker processes/replicas without moving scheduling and locking to a dedicated worker or a distributed lock.

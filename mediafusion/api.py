@@ -8,7 +8,8 @@ from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
-from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead)
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate)
+from mediafusion.scheduler import run_cycle, schedule_payload, scheduler_lock, update_schedule
 
 router = APIRouter()
 
@@ -18,6 +19,29 @@ def get_db():
         yield db
     finally:
         db.close()
+
+@router.get("/automation")
+def get_automation(db: Session = Depends(get_db)):
+    return schedule_payload(db)
+
+@router.put("/automation")
+def put_automation(payload: ScheduleUpdate):
+    values = payload.model_dump(exclude_unset=True, exclude_none=True)
+    if not values:
+        raise HTTPException(400, "At least one setting must be provided")
+    return update_schedule(values)
+
+@router.post("/automation/run")
+async def run_automation_now():
+    try:
+        result = await run_cycle("manual")
+        if result.get("status") == "busy":
+            raise HTTPException(409, result["message"])
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Automation task failed: {exc}") from exc
 
 @router.get("/sources", response_model=list[SourceRead])
 def list_sources(db: Session = Depends(get_db)):
@@ -49,8 +73,11 @@ async def collect(source_id: int, pages: int = Query(1, ge=1, le=100),
         raise HTTPException(404, "Source not found")
     if not row.enabled:
         raise HTTPException(409, "Source is disabled")
+    if scheduler_lock.locked():
+        raise HTTPException(409, "An automation task is already running")
     try:
-        return await collect_source(db, row, pages)
+        async with scheduler_lock:
+            return await collect_source(db, row, pages)
     except Exception as exc:
         db.rollback()
         raise HTTPException(502, f"Catalog collection failed: {exc}") from exc
@@ -175,7 +202,6 @@ def list_media_seasons(media_id: int, db: Session = Depends(get_db)):
         Season.media_id == media_id
     ).order_by(Season.season_number)).all()
 
-
 @router.get("/media/{media_id}/seasons/{season_number}/episodes",
             response_model=list[EpisodeRead])
 def list_season_episodes(media_id: int, season_number: int, db: Session = Depends(get_db)):
@@ -188,7 +214,6 @@ def list_season_episodes(media_id: int, season_number: int, db: Session = Depend
     return db.scalars(select(Episode).where(
         Episode.season_id == season.id
     ).order_by(Episode.episode_number)).all()
-
 
 @router.post("/media/{media_id}/seasons/{season_number}/refresh")
 async def refresh_media_season(media_id: int, season_number: int, db: Session = Depends(get_db)):
@@ -206,12 +231,10 @@ async def refresh_media_season(media_id: int, season_number: int, db: Session = 
         db.rollback()
         raise HTTPException(502, f"TMDB season refresh failed: {exc}") from exc
 
-
 @router.get("/artwork/cache")
 def artwork_cache_stats():
     settings = get_settings()
     return ArtworkCache(settings.artwork_dir, max_cache_bytes=settings.artwork_max_cache_bytes).cache_stats()
-
 
 @router.post("/artwork/cache/cleanup")
 def cleanup_artwork_cache(
@@ -225,7 +248,6 @@ def cleanup_artwork_cache(
         return cache.cleanup(max_age_days=age_limit, max_bytes=max_bytes)
     except OSError as exc:
         raise HTTPException(500, f"Artwork cache cleanup failed: {exc}") from exc
-
 
 @router.get("/stats")
 def stats(db: Session = Depends(get_db)):

@@ -71,10 +71,7 @@ class Season(Base):
     air_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
     episode_count: Mapped[int] = mapped_column(Integer, default=0)
     vote_average: Mapped[float | None] = mapped_column(Float, nullable=True)
-    episodes: Mapped[list["Episode"]] = relationship(
-        back_populates="season", cascade="all, delete-orphan"
-    )
-
+    episodes: Mapped[list["Episode"]] = relationship(back_populates="season", cascade="all, delete-orphan")
 
 class Episode(Base):
     __tablename__ = "episodes"
@@ -91,7 +88,6 @@ class Episode(Base):
     vote_average: Mapped[float | None] = mapped_column(Float, nullable=True)
     season: Mapped[Season] = relationship(back_populates="episodes")
 
-
 class SourceItem(Base):
     __tablename__ = "source_items"
     __table_args__ = (UniqueConstraint("source_id", "external_id", name="uq_source_external_id"),)
@@ -105,3 +101,17 @@ class SourceItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     source: Mapped[Source] = relationship(back_populates="items")
     media: Mapped[Media] = relationship(back_populates="sources")
+
+class SchedulerConfig(Base):
+    __tablename__ = "scheduler_config"
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=360)
+    pages_per_source: Mapped[int] = mapped_column(Integer, default=3)
+    enrichment_batch_size: Mapped[int] = mapped_column(Integer, default=20)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(20), default="idle")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

@@ -57,8 +57,6 @@ class CandidateRead(BaseModel):
     media_title: str
     media_year: int | None
 
-
-
 class SeasonRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -72,7 +70,6 @@ class SeasonRead(BaseModel):
     episode_count: int
     vote_average: float | None
 
-
 class EpisodeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -85,3 +82,9 @@ class EpisodeRead(BaseModel):
     runtime: int | None
     still_path: str | None
     vote_average: float | None
+
+class ScheduleUpdate(BaseModel):
+    enabled: bool | None = None
+    interval_minutes: int | None = Field(default=None, ge=15, le=10080)
+    pages_per_source: int | None = Field(default=None, ge=1, le=100)
+    enrichment_batch_size: int | None = Field(default=None, ge=1, le=20)

@@ -22,3 +22,8 @@ Copy .env.example to .env. Set TMDB_API_KEY to enable metadata enrichment. Run `
 See docs/QUICKSTART.md, docs/ARCHITECTURE.md, and docs/TMDB_AND_ARTWORK.md.
 
 JavaScript/JAR Spider execution remains future work. JavSP informed architectural research only; its source code is not copied.
+
+
+## Automatic collection
+
+Open **刮削中心 → 自动增量采集** to enable scheduled catalog collection. Scheduling is off by default. Choose an interval and the number of catalog pages to fetch from each enabled source; each run then attempts to enrich up to 20 pending records when `TMDB_API_KEY` is configured. Manual one-shot execution remains available. Scheduler settings and the last-run summary are stored in SQLite and survive restarts. The built-in scheduler assumes one API process/container; do not run multiple Uvicorn workers for this single-process scheduler.

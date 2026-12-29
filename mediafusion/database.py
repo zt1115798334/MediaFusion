@@ -42,3 +42,8 @@ def init_db():
                 "enrichment_error='Previous enrichment was interrupted' "
                 "WHERE enrichment_status='processing'"
             ))
+            connection.execute(text(
+                "INSERT OR IGNORE INTO scheduler_config "
+                "(id, enabled, interval_minutes, pages_per_source, enrichment_batch_size, last_status) "
+                "VALUES (1, 0, 360, 3, 20, 'idle')"
+            ))
