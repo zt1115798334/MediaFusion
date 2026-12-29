@@ -9,11 +9,10 @@ from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem, TVBoxConfig, TVBoxSiteConfig
-from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest, TVBoxSpiderInspectRequest)
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
 from mediafusion.tvbox_persistence import fetch_tvbox_document
-from mediafusion.spider_inspector import download_and_inspect_spider_jar
 
 router = APIRouter()
 
@@ -60,7 +59,6 @@ async def preview_tvbox_config(payload: TVBoxConfigRequest):
         supported = sum(1 for site in sites if site["supported"])
         return {
             "config_name": document["config_name"],
-            "spider_url": document["spider_url"],
             "site_count": len(sites),
             "supported_count": supported,
             "unsupported_count": len(sites) - supported,
@@ -70,34 +68,6 @@ async def preview_tvbox_config(payload: TVBoxConfigRequest):
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(502, f"读取 TVBox 配置失败：{exc}") from exc
-
-
-@router.post("/sources/tvbox-config/spider-inspect")
-async def inspect_tvbox_spider(payload: TVBoxSpiderInspectRequest):
-    try:
-        document = await fetch_tvbox_document(str(payload.config_url), get_settings().http_timeout_seconds)
-        site = next((item for item in document["sites"] if item["key"] == payload.site_key), None)
-        if site is None:
-            raise HTTPException(404, "配置中不存在这个站点")
-        if site["adapter"] != "tvbox_spider":
-            raise HTTPException(400, "当前站点不是 csp_ 类型的 JAR Spider")
-        jar_url = site.get("jar_url") or document.get("spider_url")
-        if not jar_url:
-            raise HTTPException(400, "配置没有提供 Spider JAR 地址")
-        result = await download_and_inspect_spider_jar(
-            jar_url, site["api"], get_settings().artwork_dir.parent / "spider-jars",
-            get_settings().http_timeout_seconds,
-        )
-        result["site_key"] = site["key"]
-        result["site_name"] = site["name"]
-        result["jar_url"] = jar_url
-        return result
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(502, f"Spider JAR 检查失败：{exc}") from exc
 
 
 @router.post("/sources/tvbox-config/import")
@@ -116,7 +86,6 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
         config = TVBoxConfig(config_url=str(payload.config_url))
         db.add(config)
     config.config_name = document["config_name"]
-    config.spider_url = document["spider_url"]
     db.flush()
 
     created, skipped = [], []
@@ -130,7 +99,7 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
             db.add(site_row)
         for field in (
             "name", "site_type", "api", "adapter", "supported", "reason",
-            "searchable", "quick_search", "filterable", "ext_json", "jar_url", "raw_json",
+            "searchable", "quick_search", "filterable", "ext_json", "raw_json",
         ):
             setattr(site_row, field, site[field])
 
@@ -160,7 +129,7 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
             {"key": site["key"], "name": site["name"], "reason": site["reason"]}
             for site in document["sites"] if not site["supported"]
         ],
-        "note": "全部站点的原始配置元数据已保存；当前仅创建可直接采集的 type=1 CMS 来源，不执行 JAR/JS。",
+        "note": "全部站点的基础配置元数据已保存；已自动导入所有可直接采集的标准 CMS JSON 来源。需要 TVBox 客户端 Spider 或脚本运行时的站点会明确标记为暂不支持。",
     }
 
 
@@ -187,7 +156,6 @@ def list_tvbox_configs(db: Session = Depends(get_db)):
             "quick_search": site.quick_search,
             "filterable": site.filterable,
             "ext": site.ext_json,
-            "jar_url": site.jar_url,
             "source_id": site.source_id,
             "raw_config": site.raw_json,
         } for site in config.sites],

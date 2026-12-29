@@ -102,25 +102,10 @@ $("#tvbox-preview").onclick=async()=>{
   try{
     const result=await req(API+"/sources/tvbox-config/preview",{method:"POST",body:JSON.stringify({config_url:url})});
     const sites=result.sites||[];
-    host.innerHTML='<div class="tvbox-summary">共发现 '+result.site_count+' 个站点 · 可直接采集 '+result.supported_count+' 个 · 需要专用运行环境 '+result.unsupported_count+' 个</div>'+
-      (sites.length?'<div class="tvbox-site-list">'+sites.map(s=>'<div class="tvbox-site-wrap"><label class="tvbox-site '+(s.supported?'':'unsupported')+'"><input type="checkbox" value="'+esc(s.key)+'" '+(s.supported?'checked':'disabled')+'><span><strong>'+esc(s.name)+'</strong><small>'+esc(s.api||"未提供 API")+'</small><small>'+esc(s.reason)+'</small></span><em>'+(s.supported?'可采集':'暂不支持')+'</em></label>'+(s.adapter==='tvbox_spider'&&s.jar_url?'<button class="tvbox-inspect ghost-button" data-site-key="'+esc(s.key)+'" type="button">静态检查 JAR</button>':'')+'</div>').join("")+'</div>':'<p>配置中没有站点。</p>')+
-      (result.supported_count?'<button id="tvbox-import-confirm" class="primary-button" type="button">导入选中的 '+result.supported_count+' 个可采集站点</button>':'<p class="error">当前配置没有可直接采集的标准 CMS HTTP API。Spider 站点已识别，但尚不能执行。</p>');
-    host.querySelectorAll(".tvbox-inspect").forEach(inspectButton=>{
-      inspectButton.addEventListener("click",async()=>{
-        const siteKey=inspectButton.dataset.siteKey;
-        inspectButton.disabled=true;inspectButton.textContent="检查中…";
-        let report=host.querySelector("#tvbox-inspection-"+CSS.escape(siteKey));
-        if(!report){report=document.createElement("div");report.className="tvbox-inspection";report.id="tvbox-inspection-"+siteKey;inspectButton.closest(".tvbox-site-wrap")?.after(report)}
-        report.textContent="正在下载并静态分析 JAR；不会执行其中代码…";
-        try{
-          const result=await req(API+"/sources/tvbox-config/spider-inspect",{method:"POST",body:JSON.stringify({config_url:url,site_key:siteKey})});
-          const labels={android_host_required:"需要 Android 宿主",pc_candidate:"可进入 PC 隔离运行验证",needs_review:"需要进一步检查",class_not_found:"未找到预期 Spider 类"};
-          report.innerHTML='<strong>'+esc(labels[result.compatibility]||result.compatibility)+'</strong><p>'+esc(result.summary)+'</p><small>SHA-256：'+esc(result.sha256)+'</small><small>类文件：'+result.class_count+' · Spider 类：'+result.spider_class_count+'</small><small>目标类：'+esc(result.expected_class||"未识别")+' · '+(result.expected_class_found?'已找到':'未找到')+'</small><small>Android 引用：'+esc((result.android_references||[]).join(", ")||"未发现")+'</small><p>'+esc(result.warning)+'</p>';
-        }catch(e){report.innerHTML='<p class="error">静态检查失败：'+esc(e.message)+'</p>'}
-        finally{inspectButton.disabled=false;inspectButton.textContent="重新检查 JAR"}
-      });
-    });
-        $("#tvbox-import-confirm")?.addEventListener("click",async()=>{
+    host.innerHTML='<div class="tvbox-summary">共发现 '+result.site_count+' 个站点 · 可直接采集 '+result.supported_count+' 个 · 暂不支持 '+result.unsupported_count+' 个</div>'+
+      (sites.length?'<div class="tvbox-site-list">'+sites.map(s=>'<div class="tvbox-site-wrap"><label class="tvbox-site '+(s.supported?'':'unsupported')+'"><input type="checkbox" value="'+esc(s.key)+'" '+(s.supported?'checked':'disabled')+'><span><strong>'+esc(s.name)+'</strong><small>'+esc(s.api||"未提供 API")+'</small><small>'+esc(s.reason)+'</small></span><em>'+(s.supported?'可采集':'暂不支持')+'</em></label>'+'</div>').join("")+'</div>':'<p>配置中没有站点。</p>')+
+      (result.supported_count?'<button id="tvbox-import-confirm" class="primary-button" type="button">导入选中的 '+result.supported_count+' 个可采集站点</button>':'<p class="error">当前配置没有可直接采集的标准 CMS JSON API。需要客户端 Spider 或脚本运行时的站点暂不支持。</p>');
+    $("#tvbox-import-confirm")?.addEventListener("click",async()=>{
       const importButton=$("#tvbox-import-confirm"),keys=[...host.querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);
       if(!keys.length){toast("请至少选择一个站点");return}
       importButton.disabled=true;importButton.textContent="正在导入…";

@@ -140,7 +140,6 @@ class TVBoxConfig(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     config_url: Mapped[str] = mapped_column(String(2048))
     config_name: Mapped[str] = mapped_column(String(300), default="")
-    spider_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     sites: Mapped[list["TVBoxSiteConfig"]] = relationship(
@@ -165,7 +164,6 @@ class TVBoxSiteConfig(Base):
     quick_search: Mapped[bool] = mapped_column(Boolean, default=False)
     filterable: Mapped[bool] = mapped_column(Boolean, default=False)
     ext_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    jar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

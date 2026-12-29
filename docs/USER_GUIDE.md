@@ -94,11 +94,11 @@ docker compose down
 在 **资源站** 页面可使用“从 TVBox 配置导入”，粘贴饭太硬等配置文件 URL，点击“解析配置”。MediaFusion 会读取 `sites` 数组并区分：
 
 - `type=1` 且 `api` 是 HTTP/HTTPS 地址的标准 CMS 接口：可勾选导入，之后按现有 JSON VOD 适配器采集。
-- `type=3` 且 `api=csp_...`：标记为依赖 Spider JAR 的站点；当前版本只识别，不执行 JAR。
+- `type=3` 且 `api=csp_...`：标记为需要 TVBox 客户端 Spider 运行环境的站点；MediaFusion 不执行客户端扩展。
 - `type=3` 且 `api` 是 HTTP/HTTPS 脚本地址：标记为需要 Drpy/脚本运行时，不能冒充普通 CMS API。
 - `type=0`：直播源，不作为影视目录导入。
 
-配置解析支持常见 JSON 注释和尾逗号。导入时会把配置名称、顶层 Spider 地址、每个站点的 key/type/api/ext/jar/搜索筛选标志及原始站点 JSON 保存到数据库；同一配置 URL 再次导入时会更新元数据。对于 `csp_` 站点，可点击“静态检查 JAR”：程序只会通过 HTTPS 下载 JAR、计算 SHA-256，并检查目标类及 Android/Dalvik 类引用，不会加载或执行 JAR。当前批量导入只会创建可直接采集的标准 CMS 站点；Spider 站点仍需后续隔离运行时适配。
+配置解析支持常见 JSON 注释和尾逗号。导入时会保存配置名称、站点 key/type/api/ext、搜索筛选标志及原始站点配置；同一配置 URL 再次导入时会更新元数据。MediaFusion 会自动勾选并批量导入全部可直接采集的标准 CMS JSON 站点，无需逐个手动添加。顶层 `spider` 和站点 `jar` 字段不会被下载、解析或执行。
 
 1. 打开顶部导航的 **资源站**。
 2. 点击 **添加资源站**。
@@ -115,7 +115,7 @@ docker compose down
 
 因此应填写 API 根地址，而不是资源站首页、播放页面、m3u/m3u8 地址或单个影片详情页。添加前请确认该接口在浏览器或 API 工具中能返回 JSON，并且服务端可以访问它。
 
-**当前限制：** 不执行资源站的 JS/JAR Spider，不解析需要专用客户端运行脚本才能获得的目录。静态 JAR 检查只是兼容性线索，不等于已能运行 Spider。已导入的 `type=3` 站点仅保存完整配置元数据，不会进入普通 CMS 采集队列。可通过 `GET /api/v1/sources/tvbox-configs` 查看已保存配置和站点详情。若采集失败，先确认接口是否属于兼容的 JSON VOD API。
+**当前限制：** 目前直接采集标准 CMS JSON API（`type=1`）。需要 TVBox 客户端 Spider、Drpy/JS 脚本运行时的站点会明确标记为暂不支持，不会被误当成普通 CMS 接口采集。直播源不属于影视目录。可通过 `GET /api/v1/sources/tvbox-configs` 查看已保存配置和站点详情。
 
 ### 3.3 采集结果怎么看
 
@@ -305,7 +305,7 @@ docker compose up -d --build
 
 ## 11. 当前版本边界
 
-- 支持解析并持久化 TVBox 配置及站点原始元数据；支持 Spider JAR 静态预检；当前只自动导入标准 CMS HTTP JSON API，不运行 JS/JAR Spider 或 Drpy 脚本。
+- 支持解析并持久化 TVBox 配置及站点基础元数据；自动导入所有兼容的标准 CMS HTTP JSON 影视接口。需要 TVBox 客户端 Spider 或脚本运行时的站点会标记为暂不支持。
 - 不提供视频播放、下载、转码、代理或托管功能。
 - TMDB 只负责补充元数据，不提供来源播放内容。
 - 自动匹配坚持保守规则；有歧义时必须人工确认。

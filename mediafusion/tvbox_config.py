@@ -123,7 +123,7 @@ def parse_tvbox_config(raw: str) -> list[TVBoxSite]:
         elif site_type == 1 and api.startswith(("http://", "https://")):
             adapter, supported, reason = "maccms_json", True, "标准 CMS HTTP API，可直接采集"
         elif site_type == 3 and api.lower().startswith("csp_"):
-            adapter, supported, reason = "tvbox_spider", False, "依赖配置中的 Spider JAR/客户端运行环境，当前不会执行第三方代码"
+            adapter, supported, reason = "tvbox_spider", False, "需要 TVBox 客户端 Spider 运行环境，MediaFusion 暂不执行此类扩展"
         elif site_type == 3 and api.startswith(("http://", "https://")):
             adapter, supported, reason = "script_api", False, "HTTP 脚本/Drpy 接口需要专用运行时，不能按普通 CMS API 直接采集"
         elif api.startswith(("http://", "https://")):

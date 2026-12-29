@@ -10,11 +10,6 @@ class TVBoxConfigRequest(BaseModel):
     site_keys: list[str] | None = None
 
 
-class TVBoxSpiderInspectRequest(BaseModel):
-    config_url: HttpUrl
-    site_key: str = Field(min_length=1, max_length=300)
-
-
 class SourceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
