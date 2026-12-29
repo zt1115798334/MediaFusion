@@ -1,7 +1,9 @@
 import asyncio
 import json
+import time
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,10 +11,11 @@ from mediafusion.collector import collect_source
 from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
 from mediafusion.enrichment import enrich_media
-from mediafusion.models import Media, SchedulerConfig, Source
+from mediafusion.models import AutomationRun, Media, SchedulerConfig, Source
 
 scheduler_lock = asyncio.Lock()
 POLL_SECONDS = 10
+SOURCE_MAX_ATTEMPTS = 3
 
 
 def _now() -> datetime:
@@ -50,6 +53,28 @@ def schedule_payload(session: Session) -> dict:
     }
 
 
+def run_payload(row: AutomationRun) -> dict:
+    return {
+        "id": row.id,
+        "trigger": row.trigger,
+        "status": row.status,
+        "started_at": row.started_at.isoformat() if row.started_at else None,
+        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+        "duration_seconds": row.duration_seconds,
+        "summary": json.loads(row.summary_json) if row.summary_json else None,
+        "error": row.error,
+    }
+
+
+def list_runs(session: Session, limit: int = 20) -> list[dict]:
+    rows = session.scalars(
+        select(AutomationRun)
+        .order_by(AutomationRun.started_at.desc(), AutomationRun.id.desc())
+        .limit(limit)
+    ).all()
+    return [run_payload(row) for row in rows]
+
+
 def update_schedule(values: dict) -> dict:
     with SessionLocal() as session:
         row = _config(session)
@@ -66,19 +91,48 @@ def update_schedule(values: dict) -> dict:
         return schedule_payload(session)
 
 
+def _retryable(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
+    return False
+
+
+async def _collect_with_retry(session: Session, source: Source, pages: int) -> tuple[dict, int]:
+    last_error: Exception | None = None
+    for attempt in range(1, SOURCE_MAX_ATTEMPTS + 1):
+        try:
+            return await collect_source(session, source, pages), attempt
+        except Exception as exc:
+            session.rollback()
+            last_error = exc
+            if attempt >= SOURCE_MAX_ATTEMPTS or not _retryable(exc):
+                break
+            await asyncio.sleep(2 ** (attempt - 1))
+    assert last_error is not None
+    raise last_error
+
+
 async def run_cycle(trigger: str = "scheduled") -> dict:
     if scheduler_lock.locked():
         return {"status": "busy", "message": "An automation task is already running"}
     async with scheduler_lock:
         with SessionLocal() as session:
-            row = _config(session)
-            if trigger == "scheduled" and not row.enabled:
+            config = _config(session)
+            if trigger == "scheduled" and not config.enabled:
                 return {"status": "disabled", "message": "Automatic tasks are disabled"}
-            row.last_status = "running"
-            row.last_error = None
+            started = _now()
+            started_clock = time.monotonic()
+            run = AutomationRun(trigger=trigger, status="running", started_at=started)
+            session.add(run)
             session.commit()
-            pages = row.pages_per_source
-            batch_size = row.enrichment_batch_size
+            run_id = run.id
+            config.last_status = "running"
+            config.last_error = None
+            session.commit()
+            pages = config.pages_per_source
+            batch_size = config.enrichment_batch_size
             sources = session.scalars(
                 select(Source).where(Source.enabled.is_(True)).order_by(Source.id)
             ).all()
@@ -86,6 +140,7 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                 "trigger": trigger,
                 "sources": 0,
                 "source_errors": [],
+                "source_attempts": [],
                 "collection": {"pages": 0, "fetched": 0, "created": 0, "linked": 0, "skipped": 0},
                 "enrichment": {"processed": 0, "matched": 0, "review": 0, "failed": 0},
             }
@@ -93,15 +148,19 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                 for source in sources:
                     source_id, source_name = source.id, source.name
                     try:
-                        collected = await collect_source(session, source, pages)
+                        collected, attempts = await _collect_with_retry(session, source, pages)
                         result["sources"] += 1
                         for key in result["collection"]:
                             result["collection"][key] += collected.get(key, 0)
+                        result["source_attempts"].append({
+                            "source_id": source_id, "source": source_name,
+                            "attempts": attempts, "status": "success",
+                        })
                     except Exception as exc:
                         session.rollback()
                         result["source_errors"].append({
-                            "source_id": source_id,
-                            "source": source_name,
+                            "source_id": source_id, "source": source_name,
+                            "attempts": SOURCE_MAX_ATTEMPTS if _retryable(exc) else 1,
                             "error": str(exc)[:500],
                         })
                 if get_settings().tmdb_api_key:
@@ -127,28 +186,45 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                             })
                 else:
                     result["enrichment"]["skipped"] = "TMDB_API_KEY is not configured"
-                row = _config(session)
-                row.last_run_at = _now()
+
+                finished = _now()
                 has_errors = bool(result["source_errors"] or result["enrichment"]["failed"])
-                row.last_status = "partial" if has_errors else "success"
-                row.last_error = "; ".join(
+                status = "partial" if has_errors else "success"
+                error_text = "; ".join(
                     item["source"] + ": " + item["error"] for item in result["source_errors"]
-                )[:2000] or result["enrichment"].get("skipped")
-                row.last_result = json.dumps(result, ensure_ascii=False)
-                row.next_run_at = (
-                    _now() + timedelta(minutes=row.interval_minutes) if row.enabled else None
+                )[:2000]
+                config = _config(session)
+                config.last_run_at = finished
+                config.last_status = status
+                config.last_error = error_text or result["enrichment"].get("skipped")
+                config.last_result = json.dumps(result, ensure_ascii=False)
+                config.next_run_at = (
+                    finished + timedelta(minutes=config.interval_minutes) if config.enabled else None
                 )
+                run = session.get(AutomationRun, run_id)
+                run.status = status
+                run.finished_at = finished
+                run.duration_seconds = round(time.monotonic() - started_clock, 2)
+                run.summary_json = json.dumps(result, ensure_ascii=False)
+                run.error = error_text or None
                 session.commit()
-                return {"status": row.last_status, **result}
+                return {"status": status, "run_id": run_id, **result}
             except Exception as exc:
                 session.rollback()
-                row = _config(session)
-                row.last_run_at = _now()
-                row.last_status = "failed"
-                row.last_error = str(exc)[:2000]
-                row.next_run_at = (
-                    _now() + timedelta(minutes=row.interval_minutes) if row.enabled else None
+                finished = _now()
+                config = _config(session)
+                config.last_run_at = finished
+                config.last_status = "failed"
+                config.last_error = str(exc)[:2000]
+                config.next_run_at = (
+                    finished + timedelta(minutes=config.interval_minutes) if config.enabled else None
                 )
+                run = session.get(AutomationRun, run_id)
+                if run:
+                    run.status = "failed"
+                    run.finished_at = finished
+                    run.duration_seconds = round(time.monotonic() - started_clock, 2)
+                    run.error = str(exc)[:2000]
                 session.commit()
                 raise
 
@@ -157,16 +233,19 @@ async def scheduler_loop() -> None:
     while True:
         try:
             with SessionLocal() as session:
-                row = _config(session)
-                due = row.enabled and row.next_run_at is not None and _aware(row.next_run_at) <= _now()
-                if row.enabled and row.next_run_at is None:
-                    row.next_run_at = _now() + timedelta(minutes=row.interval_minutes)
+                config = _config(session)
+                due = (
+                    config.enabled
+                    and config.next_run_at is not None
+                    and _aware(config.next_run_at) <= _now()
+                )
+                if config.enabled and config.next_run_at is None:
+                    config.next_run_at = _now() + timedelta(minutes=config.interval_minutes)
                     session.commit()
             if due:
                 await run_cycle("scheduled")
         except asyncio.CancelledError:
             raise
         except Exception:
-            # A transient scheduler error must not terminate the polling loop.
             pass
         await asyncio.sleep(POLL_SECONDS)
