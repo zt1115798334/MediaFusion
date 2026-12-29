@@ -112,6 +112,7 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                         ).order_by(Media.id).limit(batch_size)
                     ).all()
                     for media in pending:
+                        media_id, media_title = media.id, media.title
                         try:
                             enriched = await enrich_media(session, media)
                             result["enrichment"]["processed"] += 1

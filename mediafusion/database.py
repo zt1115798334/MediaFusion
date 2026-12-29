@@ -47,3 +47,7 @@ def init_db():
                 "(id, enabled, interval_minutes, pages_per_source, enrichment_batch_size, last_status) "
                 "VALUES (1, 0, 360, 3, 20, 'idle')"
             ))
+            connection.execute(text(
+                "UPDATE automation_runs SET status='failed', finished_at=CURRENT_TIMESTAMP, "
+                "error='Application restarted while this task was running' WHERE status='running'"
+            ))

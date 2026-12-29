@@ -61,3 +61,51 @@ def test_run_cycle_rejects_overlapping_execution():
             assert result["status"] == "busy"
 
     asyncio.run(hold_lock())
+
+
+def test_transient_source_error_retries_three_times(monkeypatch):
+    calls = {"count": 0}
+
+    async def flaky_collect(session, source, pages):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise __import__("httpx").ConnectError("temporary network issue")
+        return {"pages": 2, "created": 1}
+
+    async def no_wait(_seconds):
+        return None
+
+    class FakeSession:
+        def rollback(self):
+            pass
+
+    monkeypatch.setattr(scheduler, "collect_source", flaky_collect)
+    monkeypatch.setattr(scheduler.asyncio, "sleep", no_wait)
+    import asyncio
+
+    result, attempts = asyncio.run(
+        scheduler._collect_with_retry(FakeSession(), object(), 2)
+    )
+    assert attempts == 3
+    assert result["created"] == 1
+    assert calls["count"] == 3
+
+
+def test_non_transient_source_error_is_not_retried(monkeypatch):
+    calls = {"count": 0}
+
+    async def invalid_payload(session, source, pages):
+        calls["count"] += 1
+        raise ValueError("invalid source payload")
+
+    class FakeSession:
+        def rollback(self):
+            pass
+
+    monkeypatch.setattr(scheduler, "collect_source", invalid_payload)
+    import asyncio
+    import pytest
+
+    with pytest.raises(ValueError, match="invalid source payload"):
+        asyncio.run(scheduler._collect_with_retry(FakeSession(), object(), 2))
+    assert calls["count"] == 1

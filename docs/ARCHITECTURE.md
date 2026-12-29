@@ -24,3 +24,10 @@ A single persisted scheduler configuration row controls automatic work. Scheduli
 Each run visits enabled sources in ID order, collects the configured number of catalog pages through the existing adapter, then enriches a bounded batch of pending/failed records when TMDB is configured. Exact-match rules remain unchanged; ambiguous matches remain in the review queue. Per-source failures are recorded without preventing other sources from running. Run status, timestamps, result counters, and the last error are persisted in SQLite. Manual one-shot execution is available independently of the schedule toggle.
 
 The scheduler is process-local and intended for the single-container deployment. Do not scale the API to multiple worker processes/replicas without moving scheduling and locking to a dedicated worker or a distributed lock.
+
+
+## Automation retry and run history
+
+Each automation execution is persisted in `automation_runs`, including trigger type, status, start/finish timestamps, duration, counters, and error details. The API exposes the latest records at `GET /api/v1/automation/runs?limit=20` (1–100). The enrichment center displays the latest 20 runs and expandable error details. Records are retained until explicitly cleaned up; no automatic pruning is currently applied.
+
+Source catalog fetches retry transient network errors, timeouts, HTTP 429, and HTTP 5xx responses up to three attempts with exponential delays (1s, 2s). Invalid JSON and other non-transient errors are not retried. Collection commits each successful page, so a retry safely skips already imported source IDs. A process restart marks any still-running execution as failed in SQLite instead of leaving a permanent running state.

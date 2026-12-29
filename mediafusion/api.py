@@ -9,7 +9,7 @@ from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
 from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate)
-from mediafusion.scheduler import run_cycle, schedule_payload, scheduler_lock, update_schedule
+from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 
 router = APIRouter()
 
@@ -24,7 +24,7 @@ def get_db():
 def get_automation(db: Session = Depends(get_db)):
     return schedule_payload(db)
 
-@router.put("/automation")
+@router.get("/automation/runs")\ndef get_automation_runs(limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):\n    return list_runs(db, limit)\n\n@router.put("/automation")
 def put_automation(payload: ScheduleUpdate):
     values = payload.model_dump(exclude_unset=True, exclude_none=True)
     if not values:
