@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from mediafusion.artwork import ArtworkCache
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 from mediafusion.collector import collect_source
@@ -204,6 +205,26 @@ async def refresh_media_season(media_id: int, season_number: int, db: Session = 
     except Exception as exc:
         db.rollback()
         raise HTTPException(502, f"TMDB season refresh failed: {exc}") from exc
+
+
+@router.get("/artwork/cache")
+def artwork_cache_stats():
+    settings = get_settings()
+    return ArtworkCache(settings.artwork_dir, max_cache_bytes=settings.artwork_max_cache_bytes).cache_stats()
+
+
+@router.post("/artwork/cache/cleanup")
+def cleanup_artwork_cache(
+    max_age_days: int | None = Query(None, ge=0, le=3650),
+    max_bytes: int | None = Query(None, ge=0),
+):
+    settings = get_settings()
+    cache = ArtworkCache(settings.artwork_dir, max_cache_bytes=settings.artwork_max_cache_bytes)
+    try:
+        age_limit = settings.artwork_max_age_days if max_age_days is None else max_age_days
+        return cache.cleanup(max_age_days=age_limit, max_bytes=max_bytes)
+    except OSError as exc:
+        raise HTTPException(500, f"Artwork cache cleanup failed: {exc}") from exc
 
 
 @router.get("/stats")

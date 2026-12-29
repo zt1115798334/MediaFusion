@@ -13,3 +13,13 @@ Endpoints:
 - POST /api/v1/enrichment/bulk?limit=20
 - GET /api/v1/enrichment/review
 - POST /api/v1/enrichment/candidates/{candidate_id}/accept
+
+
+## Local artwork cache management
+
+Artwork files live under `ARTWORK_DIR` (default `./data/artwork`) and are included in the existing Docker data volume. `ARTWORK_MAX_CACHE_BYTES` defaults to 2 GiB; `ARTWORK_MAX_AGE_DAYS` defaults to 180 days. The management screen shows image count and disk usage. Cleanup removes images older than the configured age, then removes the least-recently-modified images until the configured size limit is met. It only touches regular JPG/JPEG/PNG/WebP files directly inside the artwork directory; it does not touch the SQLite database or source catalog.
+
+- GET `/api/v1/artwork/cache`
+- POST `/api/v1/artwork/cache/cleanup`
+- Pass `max_age_days` or `max_bytes` query parameters to override cleanup limits for one run.
+- Failed TMDB image requests are retried up to three times for network, timeout, rate-limit, and server errors.

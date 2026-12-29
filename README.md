@@ -11,7 +11,7 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - Responsive poster wall, search, movie/series filters, source management, and manual collection.
 - TMDB detail enrichment: original title, overview, tagline, director, cast, genres, countries, runtime, rating, and vote count.
 - Bounded batch enrichment, manual candidate review/accept/reject, and retry of failed records.
-- Local poster/backdrop caching from TMDB's image CDN.
+- Local poster/backdrop caching from TMDB's image CDN, with usage statistics, age/size-based cleanup, and transient download retries.
 - Additive SQLite schema upgrade for existing media databases.
 - Docker Compose deployment and automated tests.
 

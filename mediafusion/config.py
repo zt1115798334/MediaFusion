@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     tmdb_api_key: str = ""
     tmdb_base_url: str = "https://api.themoviedb.org/3"
     artwork_dir: Path = Path("./data/artwork")
+    artwork_max_cache_bytes: int = 2 * 1024 * 1024 * 1024
+    artwork_max_age_days: int = 180
 
 @lru_cache
 def get_settings() -> Settings:

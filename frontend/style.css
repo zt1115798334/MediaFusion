@@ -18,3 +18,5 @@
 .episode-rating{font-size:12px;color:#b7aaff}
 .season-empty{font-size:12px;color:var(--muted);margin:8px 0}
 @media(max-width:560px){.episode-row{grid-template-columns:82px minmax(0,1fr);gap:10px}.episode-row img,.episode-placeholder{width:82px}.episode-rating{display:none}.season-toolbar{align-items:stretch;flex-direction:column}.season-toolbar select{flex:1}}
+
+.cache-panel{margin:8px 5vw 42px;padding:20px 22px;display:flex;align-items:center;justify-content:space-between;gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:11px}.cache-panel h3{margin:5px 0;font-size:17px}.cache-panel p:not(.eyebrow){margin:6px 0 0;color:var(--muted);font-size:12px}@media(max-width:600px){.cache-panel{margin:8px 20px 35px;align-items:stretch;flex-direction:column}}
