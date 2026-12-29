@@ -1,9 +1,9 @@
 from fastapi import APIRouter,Depends,HTTPException,Query
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func,select
+from sqlalchemy.orm import Session,selectinload
 from mediafusion.database import SessionLocal
-from mediafusion.models import Media,Source
-from mediafusion.schemas import MediaRead,SourceCreate,SourceRead
+from mediafusion.models import Media,Source,SourceItem
+from mediafusion.schemas import MediaDetailRead,MediaRead,SourceCreate,SourceRead
 from mediafusion.collector import collect_source
 router=APIRouter()
 def get_db():
@@ -33,7 +33,18 @@ async def collect(source_id:int,pages:int=Query(1,ge=1,le=100),db:Session=Depend
     except Exception as exc:
         db.rollback();raise HTTPException(502,f"Catalog collection failed: {exc}") from exc
 @router.get("/media",response_model=list[MediaRead])
-def list_media(q:str|None=None,limit:int=Query(100,ge=1,le=500),offset:int=Query(0,ge=0),db:Session=Depends(get_db)):
+def list_media(q:str|None=None,media_type:str|None=None,limit:int=Query(60,ge=1,le=200),offset:int=Query(0,ge=0),db:Session=Depends(get_db)):
     stmt=select(Media).order_by(Media.id.desc()).limit(limit).offset(offset)
     if q: stmt=stmt.where(Media.title.ilike(f"%{q}%"))
+    if media_type in ("movie","tv"): stmt=stmt.where(Media.media_type==media_type)
     return db.scalars(stmt).all()
+@router.get("/media/{media_id}",response_model=MediaDetailRead)
+def media_detail(media_id:int,db:Session=Depends(get_db)):
+    row=db.scalar(select(Media).options(selectinload(Media.sources).selectinload(SourceItem.source)).where(Media.id==media_id))
+    if not row: raise HTTPException(404,"Media not found")
+    return row
+@router.get("/stats")
+def stats(db:Session=Depends(get_db)):
+    return {"media":db.scalar(select(func.count(Media.id))) or 0,
+            "sources":db.scalar(select(func.count(Source.id))) or 0,
+            "source_items":db.scalar(select(func.count(SourceItem.id))) or 0}

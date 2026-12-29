@@ -18,3 +18,13 @@ class MediaRead(BaseModel):
     tmdb_id:int|None
     overview:str|None
     poster_path:str|None
+class MediaSourceRead(BaseModel):
+    model_config=ConfigDict(from_attributes=True)
+    id:int
+    source_id:int
+    source_title:str
+    play_url:str|None
+    detail_url:str|None
+    source:SourceRead
+class MediaDetailRead(MediaRead):
+    sources:list[MediaSourceRead]
