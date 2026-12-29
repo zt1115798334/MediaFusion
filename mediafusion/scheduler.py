@@ -115,7 +115,7 @@ async def _collect_with_retry(session: Session, source: Source, pages: int) -> t
     raise last_error
 
 
-async def run_cycle(trigger: str = "scheduled") -> dict:
+async def run_cycle(trigger: str = "scheduled", source_ids: list[int] | None = None) -> dict:
     if scheduler_lock.locked():
         return {"status": "busy", "message": "An automation task is already running"}
     async with scheduler_lock:
@@ -134,9 +134,13 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
             session.commit()
             pages = config.pages_per_source
             batch_size = config.enrichment_batch_size
-            sources = session.scalars(
-                select(Source).where(Source.enabled.is_(True), Source.consecutive_failures < AUTO_PAUSE_FAILURES).order_by(Source.id)
-            ).all()
+            source_query = select(Source).where(
+                Source.enabled.is_(True),
+                Source.consecutive_failures < AUTO_PAUSE_FAILURES,
+            )
+            if source_ids is not None:
+                source_query = source_query.where(Source.id.in_(source_ids))
+            sources = session.scalars(source_query.order_by(Source.id)).all()
             result = {
                 "trigger": trigger,
                 "sources": 0,

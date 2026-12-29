@@ -88,7 +88,7 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
     config.config_name = document["config_name"]
     db.flush()
 
-    created, skipped = [], []
+    created, skipped, source_ids = [], [], []
     for site in document["sites"]:
         site_row = db.scalar(select(TVBoxSiteConfig).where(
             TVBoxSiteConfig.config_id == config.id,
@@ -104,21 +104,44 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
             setattr(site_row, field, site[field])
 
         if site not in candidates:
+            if not site["supported"]:
+                site_row.source_id = None
             continue
-        existing = db.scalar(select(Source).where(
-            (Source.name == site["name"]) | (Source.base_url == site["api"])
-        ))
+
+        # Reuse an existing source by exact API URL first. A name collision with
+        # a different API must not silently attach the wrong catalog endpoint.
+        existing = db.scalar(select(Source).where(Source.base_url == site["api"]))
+        if existing is None:
+            existing = db.scalar(select(Source).where(Source.name == site["name"][:120]))
         if existing:
             site_row.source_id = existing.id
-            skipped.append({"key": site["key"], "name": site["name"], "reason": "名称或 API 地址已存在"})
+            source_ids.append(existing.id)
+            skipped.append({
+                "key": site["key"], "name": site["name"],
+                "reason": "已存在，复用现有资源站",
+                "source_id": existing.id,
+            })
             continue
-        row = Source(name=site["name"][:120], base_url=site["api"], enabled=True)
+
+        base_name = site["name"][:120] or site["key"][:120]
+        source_name = base_name
+        suffix = 2
+        while db.scalar(select(Source.id).where(Source.name == source_name)) is not None:
+            tail = f" ({suffix})"
+            source_name = f"{base_name[:120-len(tail)]}{tail}"
+            suffix += 1
+        row = Source(name=source_name, base_url=site["api"], enabled=True)
         db.add(row)
         db.flush()
         site_row.source_id = row.id
-        created.append({"key": site["key"], "name": site["name"], "base_url": site["api"], "source_id": row.id})
+        source_ids.append(row.id)
+        created.append({
+            "key": site["key"], "name": site["name"],
+            "base_url": site["api"], "source_id": row.id,
+        })
 
     db.commit()
+    execution = await run_cycle("tvbox_import", source_ids=sorted(set(source_ids)))
     return {
         "config_id": config.id,
         "config_name": config.config_name,
@@ -129,7 +152,8 @@ async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends
             {"key": site["key"], "name": site["name"], "reason": site["reason"]}
             for site in document["sites"] if not site["supported"]
         ],
-        "note": "全部站点的基础配置元数据已保存；已自动导入所有可直接采集的标准 CMS JSON 来源。需要 TVBox 客户端 Spider 或脚本运行时的站点会明确标记为暂不支持。",
+        "execution": execution,
+        "note": "配置元数据已保存；所选标准 CMS JSON 站点已创建或复用，并立即启动目录采集和一轮 TMDB 待处理刮削。Spider/脚本站点不执行。",
     }
 
 

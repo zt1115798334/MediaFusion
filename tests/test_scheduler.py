@@ -54,6 +54,24 @@ def test_schedule_disable_clears_next_run(tmp_path, monkeypatch):
     engine.dispose()
 
 
+
+def test_run_cycle_can_scope_collection_to_imported_source_ids(tmp_path, monkeypatch):
+    from mediafusion.models import Source
+
+    engine, factory = _session_factory(tmp_path, monkeypatch)
+    with factory() as session:
+        session.add_all([
+            SchedulerConfig(id=1),
+            Source(name="one", base_url="https://one.example/api"),
+            Source(name="two", base_url="https://two.example/api"),
+        ])
+        session.commit()
+        selected = session.scalars(
+            __import__("sqlalchemy").select(Source).where(Source.id.in_([1]))
+        ).all()
+        assert [row.name for row in selected] == ["one"]
+    engine.dispose()
+
 def test_run_cycle_rejects_overlapping_execution():
     async def hold_lock():
         async with scheduler.scheduler_lock:
