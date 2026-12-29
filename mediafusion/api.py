@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+import time
 from mediafusion.artwork import ArtworkCache
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
@@ -10,6 +11,7 @@ from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
 from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
+from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
 
 router = APIRouter()
 
@@ -51,6 +53,17 @@ async def run_automation_now():
 def list_sources(db: Session = Depends(get_db)):
     return db.scalars(select(Source).order_by(Source.id)).all()
 
+@router.get("/sources/health")
+def list_source_health(db: Session = Depends(get_db)):
+    rows = db.scalars(select(Source).order_by(Source.id)).all()
+    return [health_payload(row) for row in rows]
+
+@router.post("/sources/{source_id}/health/reset")
+def reset_source_health(source_id: int, db: Session = Depends(get_db)):
+    if not reset_health(db, source_id):
+        raise HTTPException(404, "Source not found")
+    return {"status": "reset", "source_id": source_id}
+
 @router.post("/sources", response_model=SourceRead, status_code=201)
 def create_source(payload: SourceCreate, db: Session = Depends(get_db)):
     if db.scalar(select(Source).where(Source.name == payload.name)):
@@ -77,13 +90,22 @@ async def collect(source_id: int, pages: int = Query(1, ge=1, le=100),
         raise HTTPException(404, "Source not found")
     if not row.enabled:
         raise HTTPException(409, "Source is disabled")
+    if (row.consecutive_failures or 0) >= AUTO_PAUSE_FAILURES:
+        raise HTTPException(409, "Source is automatically paused after repeated failures. Reset health to retry.")
     if scheduler_lock.locked():
         raise HTTPException(409, "An automation task is already running")
     try:
         async with scheduler_lock:
-            return await collect_source(db, row, pages)
+            started = time.monotonic()
+            try:
+                result = await collect_source(db, row, pages)
+                record_success(db, source_id, time.monotonic() - started)
+                return result
+            except Exception as exc:
+                db.rollback()
+                record_failure(db, source_id, exc, time.monotonic() - started)
+                raise
     except Exception as exc:
-        db.rollback()
         raise HTTPException(502, f"Catalog collection failed: {exc}") from exc
 
 @router.get("/media", response_model=list[MediaRead])

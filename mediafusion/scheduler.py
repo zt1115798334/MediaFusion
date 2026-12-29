@@ -12,6 +12,7 @@ from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
 from mediafusion.enrichment import enrich_media
 from mediafusion.models import AutomationRun, Media, SchedulerConfig, Source
+from mediafusion.source_health import AUTO_PAUSE_FAILURES, record_failure, record_success
 
 scheduler_lock = asyncio.Lock()
 POLL_SECONDS = 10
@@ -134,21 +135,29 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
             pages = config.pages_per_source
             batch_size = config.enrichment_batch_size
             sources = session.scalars(
-                select(Source).where(Source.enabled.is_(True)).order_by(Source.id)
+                select(Source).where(Source.enabled.is_(True), Source.consecutive_failures < AUTO_PAUSE_FAILURES).order_by(Source.id)
             ).all()
             result = {
                 "trigger": trigger,
                 "sources": 0,
+                "auto_paused_sources": 0,
                 "source_errors": [],
                 "source_attempts": [],
                 "collection": {"pages": 0, "fetched": 0, "created": 0, "linked": 0, "skipped": 0},
                 "enrichment": {"processed": 0, "matched": 0, "review": 0, "failed": 0},
             }
+            result["auto_paused_sources"] = session.scalar(
+                select(__import__("sqlalchemy").func.count(Source.id)).where(
+                    Source.enabled.is_(True), Source.consecutive_failures >= AUTO_PAUSE_FAILURES
+                )
+            ) or 0
             try:
                 for source in sources:
                     source_id, source_name = source.id, source.name
+                    source_started = time.monotonic()
                     try:
                         collected, attempts = await _collect_with_retry(session, source, pages)
+                        record_success(session, source_id, time.monotonic() - source_started)
                         result["sources"] += 1
                         for key in result["collection"]:
                             result["collection"][key] += collected.get(key, 0)
@@ -158,6 +167,7 @@ async def run_cycle(trigger: str = "scheduled") -> dict:
                         })
                     except Exception as exc:
                         session.rollback()
+                        record_failure(session, source_id, exc, time.monotonic() - source_started)
                         result["source_errors"].append({
                             "source_id": source_id, "source": source_name,
                             "attempts": SOURCE_MAX_ATTEMPTS if _retryable(exc) else 1,

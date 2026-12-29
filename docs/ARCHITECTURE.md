@@ -31,3 +31,12 @@ The scheduler is process-local and intended for the single-container deployment.
 Each automation execution is persisted in `automation_runs`, including trigger type, status, start/finish timestamps, duration, counters, and error details. The API exposes the latest records at `GET /api/v1/automation/runs?limit=20` (1–100). The enrichment center displays the latest 20 runs and expandable error details. Records are retained until explicitly cleaned up; no automatic pruning is currently applied.
 
 Source catalog fetches retry transient network errors, timeouts, HTTP 429, and HTTP 5xx responses up to three attempts with exponential delays (1s, 2s). Invalid JSON and other non-transient errors are not retried. Collection commits each successful page, so a retry safely skips already imported source IDs. A process restart marks any still-running execution as failed in SQLite instead of leaving a permanent running state.
+
+
+## Source health monitoring and automatic pause
+
+Each source stores consecutive failures, health state, last check, last successful check, response duration, and the most recent error. A successful catalog collection resets the failure streak and marks the source healthy. Failed collection marks it degraded; after five consecutive failed collection cycles it is automatically paused from scheduled and manual collection, but the source record and its existing playback links are retained.
+
+The source management page shows the health state, last successful collection, response time, failure streak, and latest error. After repairing a source URL or upstream service, use **恢复检测** to reset its failure streak; the next collection attempt determines whether it is healthy again. This is a soft pause, not deletion or a change to the source's enabled setting.
+
+API: `GET /api/v1/sources/health` returns health details; `POST /api/v1/sources/{id}/health/reset` clears the pause and failure streak. Existing SQLite databases are upgraded additively at startup.

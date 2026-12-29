@@ -22,6 +22,15 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     if engine.dialect.name == "sqlite":
         columns = {item["name"] for item in inspect(engine).get_columns("media")}
+        source_columns = {item["name"] for item in inspect(engine).get_columns("sources")}
+        source_additions = {
+            "consecutive_failures": "INTEGER NOT NULL DEFAULT 0",
+            "health_status": "VARCHAR(20) NOT NULL DEFAULT 'unknown'",
+            "last_checked_at": "DATETIME",
+            "last_success_at": "DATETIME",
+            "last_response_seconds": "FLOAT",
+            "last_error": "TEXT",
+        }
         additions = {
             "original_title": "VARCHAR(500)", "tagline": "TEXT",
             "director": "VARCHAR(500)", "cast": "TEXT", "genres": "TEXT",
@@ -31,6 +40,9 @@ def init_db():
             "enrichment_error": "TEXT", "enriched_at": "DATETIME",
         }
         with engine.begin() as connection:
+            for name, sql_type in source_additions.items():
+                if name not in source_columns:
+                    connection.execute(text(f"ALTER TABLE sources ADD COLUMN {name} {sql_type}"))
             for name, sql_type in additions.items():
                 if name not in columns:
                     connection.execute(text(f"ALTER TABLE media ADD COLUMN {name} {sql_type}"))
