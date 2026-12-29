@@ -11,7 +11,8 @@ from mediafusion.collector import collect_source
 from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
 from mediafusion.enrichment import enrich_media
-from mediafusion.models import AutomationRun, Media, SchedulerConfig, Source
+from mediafusion.models import AutomationRun, Media, SchedulerConfig, Source, TVBoxConfig
+from mediafusion.tvbox_sync import sync_config, mark_sync_failure
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, record_failure, record_success
 
 scheduler_lock = asyncio.Lock()

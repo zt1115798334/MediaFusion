@@ -31,6 +31,17 @@ def init_db():
             "last_response_seconds": "FLOAT",
             "last_error": "TEXT",
         }
+        tvbox_config_columns = {item["name"] for item in inspect(engine).get_columns("tvbox_configs")}
+        tvbox_site_columns = {item["name"] for item in inspect(engine).get_columns("tvbox_site_configs")}
+        tvbox_config_additions = {
+            "sync_enabled": "BOOLEAN NOT NULL DEFAULT 0",
+            "sync_interval_minutes": "INTEGER NOT NULL DEFAULT 360",
+            "last_sync_at": "DATETIME",
+            "next_sync_at": "DATETIME",
+            "last_sync_status": "VARCHAR(20) NOT NULL DEFAULT 'idle'",
+            "last_sync_error": "TEXT",
+        }
+        tvbox_site_additions = {"present": "BOOLEAN NOT NULL DEFAULT 1"}
         additions = {
             "original_title": "VARCHAR(500)", "tagline": "TEXT",
             "director": "VARCHAR(500)", "cast": "TEXT", "genres": "TEXT",
@@ -43,6 +54,12 @@ def init_db():
             for name, sql_type in source_additions.items():
                 if name not in source_columns:
                     connection.execute(text(f"ALTER TABLE sources ADD COLUMN {name} {sql_type}"))
+            for name, sql_type in tvbox_config_additions.items():
+                if name not in tvbox_config_columns:
+                    connection.execute(text(f"ALTER TABLE tvbox_configs ADD COLUMN {name} {sql_type}"))
+            for name, sql_type in tvbox_site_additions.items():
+                if name not in tvbox_site_columns:
+                    connection.execute(text(f"ALTER TABLE tvbox_site_configs ADD COLUMN {name} {sql_type}"))
             for name, sql_type in additions.items():
                 if name not in columns:
                     connection.execute(text(f"ALTER TABLE media ADD COLUMN {name} {sql_type}"))

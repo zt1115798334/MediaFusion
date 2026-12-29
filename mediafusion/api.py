@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 import time
+from datetime import datetime, timedelta, timezone
 from mediafusion.artwork import ArtworkCache
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
@@ -9,10 +10,11 @@ from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem, TVBoxConfig, TVBoxSiteConfig
-from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest)
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest, TVBoxSyncSettings)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
 from mediafusion.tvbox_persistence import fetch_tvbox_document
+from mediafusion.tvbox_sync import sync_config, mark_sync_failure
 
 router = APIRouter()
 

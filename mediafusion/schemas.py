@@ -9,6 +9,10 @@ class TVBoxConfigRequest(BaseModel):
     config_url: HttpUrl
     site_keys: list[str] | None = None
 
+class TVBoxSyncSettings(BaseModel):
+    enabled: bool
+    interval_minutes: int = Field(ge=60, le=10080)
+
 
 class SourceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
