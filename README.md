@@ -14,16 +14,25 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - Local poster/backdrop caching from TMDB's image CDN, with usage statistics, age/size-based cleanup, and transient download retries.
 - Additive SQLite schema upgrade for existing media databases.
 - Docker Compose deployment and automated tests.
+- Scheduled incremental collection, run history, source health monitoring, and automatic pause after five consecutive failed collection cycles.
 
-## Setup
+## Documentation
 
-Copy .env.example to .env. Set TMDB_API_KEY to enable metadata enrichment. Run `docker compose up -d --build`, then open http://localhost:18090. API documentation is at /docs.
+- **[完整使用说明](docs/USER_GUIDE.md)** — deployment, source setup, collection, TMDB scraping, scheduled tasks, source health, cache, backup/restore, and troubleshooting.
+- [Quick start](docs/QUICKSTART.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [TMDB metadata and artwork cache](docs/TMDB_AND_ARTWORK.md)
 
-See docs/QUICKSTART.md, docs/ARCHITECTURE.md, and docs/TMDB_AND_ARTWORK.md.
+## Quick start
+
+Copy `.env.example` to `.env`, optionally set `TMDB_API_KEY`, then run:
+
+```bash
+docker compose up -d --build
+```
+
+Open `http://localhost:18090`; API documentation is at `http://localhost:18090/docs`.
+
+The built-in scheduler is disabled by default and assumes a single API process/container. See the full user guide before enabling automatic collection.
 
 JavaScript/JAR Spider execution remains future work. JavSP informed architectural research only; its source code is not copied.
-
-
-## Automatic collection
-
-Open **刮削中心 → 自动增量采集** to enable scheduled catalog collection. Scheduling is off by default. Choose an interval and the number of catalog pages to fetch from each enabled source; each run then attempts to enrich up to 20 pending records when `TMDB_API_KEY` is configured. Manual one-shot execution remains available. Scheduler settings and the last-run summary are stored in SQLite and survive restarts. The built-in scheduler assumes one API process/container; do not run multiple Uvicorn workers for this single-process scheduler.
