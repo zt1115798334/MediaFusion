@@ -142,7 +142,6 @@ def list_tvbox_configs(db: Session = Depends(get_db)):
         "id": config.id,
         "config_url": config.config_url,
         "config_name": config.config_name,
-        "spider_url": config.spider_url,
         "sites": [{
             "id": site.id,
             "site_key": site.site_key,
