@@ -56,20 +56,27 @@ $("#search-input").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>load(tr
 $("#search-input").onkeydown=e=>{if(e.key==="Enter")load(true)};
 $("#load-more").onclick=()=>load();
 $("#media-grid").onclick=e=>{const c=e.target.closest("[data-id]");if(c)detail(c.dataset.id)};
-$("#detail-content").onclick=async e=>{const b=e.target.closest("[data-enrich]");if(!b)return;b.disabled=true;b.textContent="正在匹配…";try{const r=await req(API+"/media/"+b.dataset.enrich+"/enrich",{method:"POST"});toast(r.message);await detail(b.dataset.enrich);await $("#detail-content").addEventListener("change",e=>{
-  if(e.target.id==="season-select"){
-    const mediaId=$("#season-browser")?.dataset.mediaId;
-    if(mediaId)loadEpisodes(mediaId,e.target.value);
-  }
+$("#detail-content").addEventListener("change",e=>{
+  if(e.target.id!=="season-select")return;
+  const mediaId=$("#season-browser")?.dataset.mediaId;
+  if(mediaId)loadEpisodes(mediaId,e.target.value);
 });
 $("#detail-content").addEventListener("click",e=>{
-  if(e.target.id==="refresh-season"){
-    const mediaId=$("#season-browser")?.dataset.mediaId;
-    const seasonNumber=$("#season-select")?.value;
-    if(mediaId&&seasonNumber)loadEpisodes(mediaId,seasonNumber);
-  }
+  if(e.target.id!=="refresh-season")return;
+  const mediaId=$("#season-browser")?.dataset.mediaId;
+  const seasonNumber=$("#season-select")?.value;
+  if(mediaId&&seasonNumber)loadEpisodes(mediaId,seasonNumber);
 });
-load(true);stats();review()}catch(x){toast("刮削失败："+x.message)}finally{b.disabled=false}};
+$("#detail-content").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-enrich]");
+  if(!b)return;
+  b.disabled=true;b.textContent="正在匹配…";
+  try{
+    const r=await req(API+"/media/"+b.dataset.enrich+"/enrich",{method:"POST"});
+    toast(r.message);await detail(b.dataset.enrich);load(true);stats();review();
+  }catch(x){toast("刮削失败："+x.message)}
+  finally{b.disabled=false}
+});
 $("#bulk-enrich").onclick=async()=>{const b=$("#bulk-enrich");b.disabled=true;b.textContent="正在批量刮削…";try{const r=await req(API+"/enrichment/bulk?limit=20",{method:"POST"});toast("处理 "+r.processed+" 部：匹配 "+r.matched+"，待确认 "+r.review+"，失败 "+r.failed+"；剩余 "+r.remaining);await stats();await review();await load(true)}catch(e){toast("批量刮削失败："+e.message)}finally{b.disabled=false;b.textContent="✦ 批量刮削 20 部"}};
 $("#refresh-review").onclick=review;
 $("#review-list").onclick=async e=>{const accept=e.target.closest("[data-accept]"),reject=e.target.closest("[data-reject]");if(accept){if(!confirm("确认将这个 TMDB 条目关联到本地影视记录？"))return;accept.disabled=true;accept.textContent="正在确认…";try{const r=await req(API+"/enrichment/candidates/"+accept.dataset.accept+"/accept",{method:"POST"});toast(r.message);await review();await stats();await load(true)}catch(x){toast(x.message);accept.disabled=false;accept.textContent="确认匹配"}}if(reject){reject.disabled=true;try{await req(API+"/enrichment/candidates/"+reject.dataset.reject+"/reject",{method:"POST"});toast("已排除该候选");await review();await stats()}catch(x){toast(x.message);reject.disabled=false}}};

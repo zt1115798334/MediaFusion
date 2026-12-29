@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from mediafusion.enrichment import _client_and_cache
 from mediafusion.models import Episode, Media, Season
@@ -25,9 +25,18 @@ async def refresh_season_episodes(session: Session, media: Media, season_number:
     season.name = details.name
     season.overview = details.overview
     season.air_date = details.air_date
+    season.vote_average = details.vote_average
     poster = await cache.cache_tmdb_image(details.poster_path, "w300")
     if poster:
         season.poster_path = poster
+
+    # Only prune stale rows when the upstream supplied a non-empty authoritative list.
+    episode_numbers = [item.episode_number for item in details.episodes]
+    if episode_numbers:
+        session.execute(delete(Episode).where(
+            Episode.season_id == season.id,
+            Episode.episode_number.not_in(episode_numbers),
+        ))
 
     for item in details.episodes:
         episode = session.scalar(select(Episode).where(

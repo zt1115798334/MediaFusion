@@ -12,3 +12,6 @@ The FastAPI service exposes catalog/source/enrichment APIs and serves the respon
 ## TV seasons and episodes
 
 A matched TV record stores the season index returned by TMDB. Episode details are fetched on demand per season, then upserted locally by season number and episode number. The API exposes season summaries and episode lists; a refresh endpoint updates a selected season. This avoids eagerly requesting every episode for every series and keeps metadata retrieval bounded to the season the operator opens. Episode stills and season posters use the same fixed TMDB image CDN cache. Source-specific detail and playback URLs remain attached to the parent media record and are not rewritten.
+
+
+Season refreshes upsert episodes by episode number and remove stale cached rows only when TMDB returns a non-empty episode list. An empty upstream response is treated as inconclusive and does not erase previously cached episode metadata. Season-level ratings are refreshed alongside the episode records.

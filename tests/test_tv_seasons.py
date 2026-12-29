@@ -68,3 +68,59 @@ def test_seasons_and_episodes_persist():
         assert stored_season.name == "第一季"
         assert stored_episode.runtime == 45
     engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_refresh_season_upserts_and_removes_stale_episodes(monkeypatch):
+    from types import SimpleNamespace
+    from mediafusion import seasons as season_service
+
+    class FakeClient:
+        async def season_details(self, tmdb_id, season_number):
+            assert (tmdb_id, season_number) == (99, 1)
+            return SimpleNamespace(
+                tmdb_id=901, season_number=1, name="第一季（更新）",
+                overview="更新后的简介", air_date="2020-02-01",
+                poster_path=None, vote_average=8.2,
+                episodes=[
+                    SimpleNamespace(tmdb_id=1001, episode_number=1, name="初见（修订）",
+                        overview="修订简介", air_date="2020-02-01", runtime=46,
+                        vote_average=8.5, still_path=None),
+                    SimpleNamespace(tmdb_id=1002, episode_number=2, name="第二集",
+                        overview=None, air_date="2020-02-08", runtime=44,
+                        vote_average=8.0, still_path=None),
+                ],
+            )
+
+    class FakeCache:
+        async def cache_tmdb_image(self, path, size):
+            return None
+
+    monkeypatch.setattr(season_service, "_client_and_cache", lambda: (FakeClient(), FakeCache()))
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        media = Media(title="示例剧集", normalized_title="示例剧集",
+                      media_type="tv", year=2020, tmdb_id=99)
+        session.add(media)
+        session.flush()
+        season = Season(media_id=media.id, season_number=1, name="第一季")
+        session.add(season)
+        session.flush()
+        session.add_all([
+            Episode(season_id=season.id, episode_number=1, name="旧名称"),
+            Episode(season_id=season.id, episode_number=9, name="已删除分集"),
+        ])
+        session.commit()
+
+        count = await season_service.refresh_season_episodes(session, media, 1)
+        stored = session.scalars(select(Episode).where(
+            Episode.season_id == season.id
+        ).order_by(Episode.episode_number)).all()
+        updated_season = session.get(Season, season.id)
+        assert count == 2
+        assert [(item.episode_number, item.name) for item in stored] == [
+            (1, "初见（修订）"), (2, "第二集")
+        ]
+        assert updated_season.vote_average == 8.2
+    engine.dispose()
