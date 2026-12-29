@@ -1,21 +1,16 @@
 # MediaFusion
 
-A standalone Python service that aggregates TVBox-compatible VOD catalogs, normalizes and deduplicates media records, enriches metadata through pluggable providers, caches artwork, and exposes a REST API for future TV clients.
+Standalone Python metadata catalog for TVBox-compatible VOD sources. It collects catalog metadata and keeps each site's playback reference; it does not download, proxy, or host video.
 
-> MediaFusion stores metadata and source playback references only. It does not download or host video files.
+## First milestone
 
-## Project status
+- Source registry API and SQLite persistence.
+- Common TVBox/MacCMS JSON VOD list adapter (ac=list&pg=N).
+- Canonical media records with source-specific item/playback references.
+- Conservative deduplication by normalized title, media type, and exact year; ambiguous or missing-year matches are not silently merged.
+- Optional TMDB search provider boundary.
+- Docker Compose deployment and automated tests/CI.
 
-Initial project foundation is being built. The first supported source type is the standard TVBox JSON VOD API. JavaScript/JAR Spider support is intentionally left behind a future adapter boundary.
+JavaScript/JAR Spider execution, automatic TMDB enrichment, artwork download/cache, and a poster-wall UI are later milestones. JavSP informed architectural research only; its source code is not copied.
 
-## Principles
-
-- Independent implementation; JavSP is used as architectural research, not copied code.
-- Provider/adapter-based design for sources and metadata.
-- Conservative deduplication: uncertain matches are not silently merged.
-- Respect source terms, rate limits, robots/access restrictions, and metadata-provider licenses.
-- No video downloading, proxying, or hosting.
-
-## Quick start
-
-See `docs/QUICKSTART.md` after the first development milestone.
+See docs/QUICKSTART.md and docs/ARCHITECTURE.md.
