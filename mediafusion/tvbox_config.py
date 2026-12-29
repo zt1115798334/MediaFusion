@@ -49,7 +49,7 @@ def _strip_json_comments(source: str) -> str:
             i += 1
             continue
         if source.startswith("//", i):
-            end = source.find("\\n", i)
+            end = source.find("\n", i)
             i = len(source) if end < 0 else end
             continue
         if source.startswith("/*", i):
