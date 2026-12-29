@@ -57,4 +57,4 @@ def test_cleanup_does_not_follow_symlinks_or_remove_non_images(tmp_path):
         pytest.skip("symlinks are unavailable on this platform")
     result = cache.cleanup(max_age_days=0)
     assert result["removed_files"] == 1
-    assert text_file.exists() and image.exists() and link.is_symlink()
+    assert text_file.exists() and not image.exists() and link.is_symlink()
