@@ -329,3 +329,15 @@ nav{gap:4px}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+
+
+.tvbox-import{margin:28px 0;padding:22px;border:1px solid var(--line,#292f3a);border-radius:12px;background:var(--panel,#11151c)}
+.tvbox-import h3{margin:4px 0 8px}.tvbox-import>p:not(.eyebrow){color:var(--muted,#929baa);font-size:13px}
+.tvbox-import-row{display:flex;gap:10px;max-width:760px}.tvbox-import-row input{flex:1;min-width:0;padding:11px 13px;border:1px solid var(--line,#292f3a);border-radius:8px;background:#0b0d12;color:var(--text,#edf0f4)}
+.tvbox-preview-result{margin-top:14px}.tvbox-summary{margin-bottom:12px;color:var(--muted,#929baa);font-size:13px}
+.tvbox-site-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px;margin-bottom:14px}
+.tvbox-site{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--line,#292f3a);border-radius:8px;background:#0d1118}
+.tvbox-site input{margin-top:4px;accent-color:var(--accent,#d5aa73)}.tvbox-site span{display:grid;gap:4px;min-width:0;flex:1}
+.tvbox-site small{overflow-wrap:anywhere;color:var(--muted,#929baa);font-size:11px}.tvbox-site em{font-size:11px;font-style:normal;color:#79c49b;white-space:nowrap}
+.tvbox-site.unsupported{opacity:.7}.tvbox-site.unsupported em{color:#d8ae72}
+@media(max-width:560px){.tvbox-import-row{flex-direction:column}.tvbox-import-row button{width:100%}}

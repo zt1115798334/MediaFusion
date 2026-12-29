@@ -89,13 +89,24 @@ docker compose down
 
 ## 3. 添加资源站
 
+### 3.1 从 TVBox 配置批量发现
+
+在 **资源站** 页面可使用“从 TVBox 配置导入”，粘贴饭太硬等配置文件 URL，点击“解析配置”。MediaFusion 会读取 `sites` 数组并区分：
+
+- `type=1` 且 `api` 是 HTTP/HTTPS 地址的标准 CMS 接口：可勾选导入，之后按现有 JSON VOD 适配器采集。
+- `type=3` 且 `api=csp_...`：标记为依赖 Spider JAR 的站点；当前版本只识别，不执行 JAR。
+- `type=3` 且 `api` 是 HTTP/HTTPS 脚本地址：标记为需要 Drpy/脚本运行时，不能冒充普通 CMS API。
+- `type=0`：直播源，不作为影视目录导入。
+
+配置解析支持常见 JSON 注释和尾逗号。解析仅读取配置元数据，不运行 Spider、JS 或站点脚本。当前批量导入只会创建可直接采集的标准 CMS 站点；无法支持的站点会显示具体原因。
+
 1. 打开顶部导航的 **资源站**。
 2. 点击 **添加资源站**。
 3. 填写一个便于识别的名称。
 4. 填写资源站提供的普通 JSON API 地址，例如 `https://example.com/api.php`（示例地址仅用于说明格式，不代表真实可用源）。
 5. 保存后，在来源卡片点击 **开始采集**。
 
-### 3.1 资源站地址要求
+### 3.2 资源站地址要求
 
 当前适配器按常见 TVBox/MacCMS JSON VOD API 工作，主要使用：
 
@@ -106,7 +117,7 @@ docker compose down
 
 **当前限制：** 不执行资源站的 JS/JAR Spider，不解析需要专用客户端运行脚本才能获得的目录。若采集失败，先确认接口是否属于兼容的 JSON VOD API。
 
-### 3.2 采集结果怎么看
+### 3.3 采集结果怎么看
 
 采集完成后切换到 **影视库**，即可看到入库条目。可使用：
 
@@ -294,7 +305,7 @@ docker compose up -d --build
 
 ## 11. 当前版本边界
 
-- 仅适配常见 TVBox/MacCMS JSON VOD API；不运行 JS/JAR Spider。
+- 支持解析 TVBox 配置并发现站点；当前只自动导入标准 CMS HTTP JSON API，不运行 JS/JAR Spider 或 Drpy 脚本。
 - 不提供视频播放、下载、转码、代理或托管功能。
 - TMDB 只负责补充元数据，不提供来源播放内容。
 - 自动匹配坚持保守规则；有歧义时必须人工确认。

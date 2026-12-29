@@ -94,3 +94,27 @@ load(true);stats();
 $("#automation-save").onclick=async()=>{const b=$("#automation-save");b.disabled=true;try{await req(API+"/automation",{method:"PUT",body:JSON.stringify({enabled:$("#automation-enabled").checked,interval_minutes:Number($("#automation-interval").value),pages_per_source:Number($("#automation-pages").value)})});toast("自动任务设置已保存");await loadAutomation()}catch(e){toast("保存失败："+e.message)}finally{b.disabled=false}};
 $("#automation-run").onclick=async()=>{const b=$("#automation-run");b.disabled=true;b.textContent="正在执行…";try{const r=await req(API+"/automation/run",{method:"POST"});toast("执行完成：采集新增 "+r.collection.created+" 部，刮削 "+r.enrichment.processed+" 部"+(r.source_errors.length?"，失败源 "+r.source_errors.length+" 个":""));await loadAutomation();await loadAutomationRuns();await stats();await load(true);await review()}catch(e){toast("执行失败："+e.message)}finally{b.disabled=false;b.textContent="立即执行一次"}};
 \n$("#refresh-automation-runs").onclick=loadAutomationRuns;\n
+
+$("#tvbox-preview").onclick=async()=>{
+  const button=$("#tvbox-preview"),url=$("#tvbox-config-url").value.trim(),host=$("#tvbox-preview-result");
+  if(!url){toast("请先填写 TVBox 配置地址");return}
+  button.disabled=true;button.textContent="正在解析…";host.innerHTML="<p>正在读取配置并识别资源站…</p>";
+  try{
+    const result=await req(API+"/sources/tvbox-config/preview",{method:"POST",body:JSON.stringify({config_url:url})});
+    const sites=result.sites||[];
+    host.innerHTML='<div class="tvbox-summary">共发现 '+result.site_count+' 个站点 · 可直接采集 '+result.supported_count+' 个 · 需要专用运行环境 '+result.unsupported_count+' 个</div>'+
+      (sites.length?'<div class="tvbox-site-list">'+sites.map(s=>'<label class="tvbox-site '+(s.supported?'':'unsupported')+'"><input type="checkbox" value="'+esc(s.key)+'" '+(s.supported?'checked':'disabled')+'><span><strong>'+esc(s.name)+'</strong><small>'+esc(s.api||"未提供 API")+'</small><small>'+esc(s.reason)+'</small></span><em>'+(s.supported?'可采集':'暂不支持')+'</em></label>').join("")+'</div>':'<p>配置中没有站点。</p>')+
+      (result.supported_count?'<button id="tvbox-import-confirm" class="primary-button" type="button">导入选中的 '+result.supported_count+' 个可采集站点</button>':'<p class="error">当前配置没有可直接采集的标准 CMS HTTP API。Spider 站点已识别，但尚不能执行。</p>');
+    $("#tvbox-import-confirm")?.addEventListener("click",async()=>{
+      const importButton=$("#tvbox-import-confirm"),keys=[...host.querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);
+      if(!keys.length){toast("请至少选择一个站点");return}
+      importButton.disabled=true;importButton.textContent="正在导入…";
+      try{
+        const imported=await req(API+"/sources/tvbox-config/import",{method:"POST",body:JSON.stringify({config_url:url,site_keys:keys})});
+        toast("导入完成：新增 "+imported.created.length+" 个，跳过重复 "+imported.skipped.length+" 个");
+        await sources();importButton.textContent="导入完成";
+      }catch(e){toast("导入失败："+e.message);importButton.disabled=false;importButton.textContent="重新导入"}
+    });
+  }catch(e){host.innerHTML='<p class="error">解析失败：'+esc(e.message)+'</p>'}
+  finally{button.disabled=false;button.textContent="重新解析"}
+};

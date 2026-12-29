@@ -9,9 +9,10 @@ from mediafusion.database import SessionLocal
 from mediafusion.enrichment import accept_candidate, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem
-from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate)
+from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest)
 from mediafusion.scheduler import list_runs, run_cycle, schedule_payload, scheduler_lock, update_schedule
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, health_payload, record_failure, record_success, reset_health
+from mediafusion.tvbox_config import fetch_tvbox_config, site_payload
 
 router = APIRouter()
 
@@ -48,6 +49,57 @@ async def run_automation_now():
         raise
     except Exception as exc:
         raise HTTPException(500, f"Automation task failed: {exc}") from exc
+
+
+@router.post("/sources/tvbox-config/preview")
+async def preview_tvbox_config(payload: TVBoxConfigRequest):
+    try:
+        sites = await fetch_tvbox_config(str(payload.config_url), get_settings().http_timeout_seconds)
+        supported = sum(1 for site in sites if site.supported)
+        return {
+            "site_count": len(sites),
+            "supported_count": supported,
+            "unsupported_count": len(sites) - supported,
+            "sites": [site_payload(site) for site in sites],
+        }
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"读取 TVBox 配置失败：{exc}") from exc
+
+
+@router.post("/sources/tvbox-config/import")
+async def import_tvbox_config(payload: TVBoxConfigRequest, db: Session = Depends(get_db)):
+    try:
+        sites = await fetch_tvbox_config(str(payload.config_url), get_settings().http_timeout_seconds)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"读取 TVBox 配置失败：{exc}") from exc
+    selected = set(payload.site_keys or [])
+    candidates = [site for site in sites if site.supported and (not selected or site.key in selected)]
+    if not candidates:
+        raise HTTPException(422, "配置中没有可直接采集的 CMS HTTP API 站点")
+    created, skipped = [], []
+    for site in candidates:
+        existing = db.scalar(select(Source).where(
+            (Source.name == site.name) | (Source.base_url == site.api)
+        ))
+        if existing:
+            skipped.append({"key": site.key, "name": site.name, "reason": "名称或 API 地址已存在"})
+            continue
+        row = Source(name=site.name[:120], base_url=site.api, enabled=True)
+        db.add(row)
+        created.append({"key": site.key, "name": site.name, "base_url": site.api})
+    db.commit()
+    return {
+        "created": created,
+        "skipped": skipped,
+        "unsupported": [
+            {"key": site.key, "name": site.name, "reason": site.reason}
+            for site in sites if not site.supported
+        ],
+    }
 
 @router.get("/sources", response_model=list[SourceRead])
 def list_sources(db: Session = Depends(get_db)):

@@ -5,6 +5,11 @@ class SourceCreate(BaseModel):
     base_url: HttpUrl
     enabled: bool = True
 
+class TVBoxConfigRequest(BaseModel):
+    config_url: HttpUrl
+    site_keys: list[str] | None = None
+
+
 class SourceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
