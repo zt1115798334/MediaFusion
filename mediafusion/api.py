@@ -301,7 +301,8 @@ def list_media(q: str | None = None, media_type: str | None = None,
         stmt = stmt.where(Media.title.ilike(f"%{q}%"))
     if media_type in ("movie", "tv"):
         stmt = stmt.where(Media.media_type == media_type)
-    if enrichment_status in {"pending", "processing", "review", "matched", "failed", "rejected"}:
+    if enrichment_status in {"pending", "processing", "review", "matched", "failed",
+                            "nomatch", "rejected"}:
         stmt = stmt.where(Media.enrichment_status == enrichment_status)
     return db.scalars(stmt).all()
 

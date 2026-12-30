@@ -201,7 +201,10 @@ async def prepare_enrichment(client: TMDBClient, cache: ArtworkCache,
                 "tmdb_id": item.tmdb_id, "title": item.title, "year": item.year,
                 "overview": item.overview, "poster_path": path,
             } for item, path in zip(previews, paths)]
-        status = "review" if candidates else "failed"
+        # 有候选但没命中唯一 → 人工复核；连候选都没有说明这片子 TMDB 库里根本不存在
+        # （短剧、自制剧、改名剧大多如此），属于终态 "nomatch"，不能再进待刮削队列，
+        # 否则每次批量刮削都会重新拿同一批行去打 TMDB，队头永远不前进。
+        status = "review" if candidates else "nomatch"
         return PreparedEnrichment(
             media_id=ref.id, status=status, reviews=review_rows,
             message=("Multiple or non-exact TMDB results require manual review"

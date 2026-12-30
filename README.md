@@ -28,6 +28,44 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - [刮削性能：瓶颈、改造与实测](docs/SCRAPING_PERFORMANCE.md)
 - [TVBox 客户端接入（兼容层）](docs/TVBOX_CLIENT.md)
 
+## 部署（Ubuntu 24.04 / 腾讯云 CVM）
+
+线上实例：`http://101.43.2.135:18091`（本机 18090 已被其它容器占用，故用 18091；端口以腾讯云**安全组入站规则**为准，必须放行）。
+
+```bash
+# 1) 依赖：Ubuntu 默认没有 ensurepip，venv 要先装
+sudo apt-get update && sudo apt-get install -y python3.12-venv
+
+# 2) 上传并解包（tar 排除 __pycache__）
+mkdir -p ~/mediafusion && tar -xzf mediafusion.tar.gz -C ~/mediafusion && cd ~/mediafusion
+
+# 3) 虚拟环境 + 安装
+python3 -m venv .venv && .venv/bin/pip install -q --upgrade pip setuptools wheel && .venv/bin/pip install -q .
+
+# 4) systemd 托管
+sudo tee /etc/systemd/system/mediafusion.service >/dev/null <<'UNIT'
+[Unit]
+Description=MediaFusion (TVBox metadata + poster cache proxy)
+After=network.target
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/mediafusion
+EnvironmentFile=/home/ubuntu/mediafusion/.env
+ExecStart=/home/ubuntu/mediafusion/.venv/bin/uvicorn mediafusion.main:app --host 0.0.0.0 --port 18091 --workers 1
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload && sudo systemctl enable --now mediafusion
+curl -sS http://127.0.0.1:18091/health   # {"status":"ok","service":"mediafusion"}
+```
+
+境内服务器注意两点：
+
+- **`TMDB_BASE_URL` 改成 `https://api.tmdb.org/3`**。`api.themoviedb.org` 在国内直连超时（TCP 握手就被掐），`api.tmdb.org` 同一套 API 可用；`image.tmdb.org` 本身可直连，海报不用额外代理。
+- 公网机把 `IMG_ALLOW_PRIVATE_HOSTS=false`，避免图片代理被用来探测内网地址。
+
 ## Quick start
 
 Copy `.env.example` to `.env`, optionally set `TMDB_API_KEY`, then run:

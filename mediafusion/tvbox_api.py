@@ -94,7 +94,8 @@ BACKDROP_WIDTH = 780
 
 def _remarks(media: Media) -> str:
     if media.enrichment_status != "matched":
-        return {"pending": "待刮削", "review": "待复核", "failed": "未匹配"}.get(
+        return {"pending": "待刮削", "review": "待复核", "failed": "未匹配",
+               "nomatch": "TMDB 未收录"}.get(
             media.enrichment_status, "待刮削")
     if media.vote_average:
         return f"TMDB {media.vote_average:.1f}"
