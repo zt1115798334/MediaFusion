@@ -137,6 +137,9 @@ def test_config_and_classes_endpoints():
     # both config dialects must be present so either fork accepts the file
     for key in ("lives", "wall", "pars", "parses", "flags", "rules"):
         assert config[key] == []
+    # poster cache proxy is advertised so clients can wrap CMS posters themselves
+    assert config["imgProxy"] == "http://testserver/api/v1/img?w=480&u="
+    assert config["imgProxyWidth"] == 480 and config["imgProxyBackdropWidth"] == 780
 
 
 def test_wall_endpoint_serves_full_shelves_in_one_round_trip():

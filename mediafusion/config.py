@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     artwork_dir: Path = Path("./data/artwork")
     artwork_max_cache_bytes: int = 2 * 1024 * 1024 * 1024
     artwork_max_age_days: int = 180
+    # poster cache proxy: TV clients ask /api/v1/img?u=... instead of hammering
+    # the CMS source site (slow, hotlink-protected, 1-2 MB originals)
+    img_cache_dir: Path = Path("./data/imgcache")
+    img_cache_max_bytes: int = 2 * 1024 * 1024 * 1024
+    img_cache_max_age_days: int = 60
+    img_client_cache_seconds: int = 7 * 24 * 3600
+    img_default_width: int = 480
+    img_default_quality: int = 78
+    img_fetch_timeout_seconds: float = 15.0
+    img_fetch_concurrency: int = 6
+    # LAN CMS sources point at private addresses, so they stay allowed by default
+    img_allow_private_hosts: bool = True
 
 @lru_cache
 def get_settings() -> Settings:

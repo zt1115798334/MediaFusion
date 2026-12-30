@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from mediafusion.image_proxy import proxied_url
 from mediafusion.models import Media, SourceItem
 
 router = APIRouter()
@@ -72,6 +73,25 @@ def _absolute(request: Request, path: str | None) -> str:
     return str(request.base_url).rstrip("/") + path
 
 
+def _image(request: Request, path: str | None, width: int) -> str:
+    """Resolve a poster field to something a TV box can render cheaply.
+
+    Local artwork already lives on this host (``/artwork/<hash>.jpg``), so it is
+    served as-is. Remote CMS posters are wrapped into the cache proxy: the box
+    then downloads one pre-sized JPEG from the LAN instead of a 1–2 MB, often
+    hotlink-protected original from the source site.
+    """
+    if not path:
+        return ""
+    if path.startswith("http://") or path.startswith("https://"):
+        return proxied_url(str(request.base_url), path, width)
+    return _absolute(request, path)
+
+
+POSTER_WIDTH = 480
+BACKDROP_WIDTH = 780
+
+
 def _remarks(media: Media) -> str:
     if media.enrichment_status != "matched":
         return {"pending": "待刮削", "review": "待复核", "failed": "未匹配"}.get(
@@ -111,9 +131,9 @@ def _vod_row(request: Request, media: Media, detail: bool = False) -> dict:
     row = {
         "vod_id": media.id,
         "vod_name": media.title,
-        "vod_pic": _absolute(request, media.poster_path or media.backdrop_path),
+        "vod_pic": _image(request, media.poster_path or media.backdrop_path, POSTER_WIDTH),
         # 横版剧照：TV 端沉浸式背景用它，CMS 源本身给不出来
-        "vod_backdrop": _absolute(request, media.backdrop_path),
+        "vod_backdrop": _image(request, media.backdrop_path, BACKDROP_WIDTH),
         "vod_year": str(media.year) if media.year else "",
         "type_name": _type_name(media),
         "vod_remarks": _remarks(media),
@@ -286,4 +306,9 @@ def tvbox_config(request: Request):
         "ads": [],
         "doh": [],
         "categories": _classes(),
+        # poster cache proxy: clients that understand it (CineWall) wrap every
+        # CMS poster through it; TVBox forks simply ignore the extra key.
+        "imgProxy": _absolute(request, "/api/v1/img?w=480&u="),
+        "imgProxyWidth": POSTER_WIDTH,
+        "imgProxyBackdropWidth": BACKDROP_WIDTH,
     }
