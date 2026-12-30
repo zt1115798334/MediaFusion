@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from mediafusion.api import router
 from mediafusion.config import get_settings
 from mediafusion.database import init_db
+from mediafusion.enrichment import close_shared_clients
 from mediafusion.scheduler import scheduler_loop
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -28,6 +29,7 @@ async def lifespan(_: FastAPI):
             await task
         except asyncio.CancelledError:
             pass
+        await close_shared_clients()
 
 
 app = FastAPI(title=get_settings().app_name, version="0.4.0", lifespan=lifespan)

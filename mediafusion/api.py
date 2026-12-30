@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from mediafusion.collector import collect_source
 from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
-from mediafusion.enrichment import accept_candidate, enrich_media
+from mediafusion.enrichment import accept_candidate, enrich_batch, enrich_media
 from mediafusion.seasons import refresh_season_episodes
 from mediafusion.models import EnrichmentCandidate, Episode, Media, Season, Source, SourceItem, TVBoxConfig, TVBoxSiteConfig
 from mediafusion.schemas import (CandidateRead, EpisodeRead, MediaDetailRead, MediaRead, SeasonRead, SourceCreate, SourceRead, ScheduleUpdate, TVBoxConfigRequest, TVBoxSyncSettings)
@@ -337,25 +337,17 @@ async def bulk_enrich(limit: int = Query(20, ge=1, le=20), db: Session = Depends
         Media.tmdb_id.is_(None),
         Media.enrichment_status.in_(["pending", "failed"])
     ).order_by(Media.id).limit(limit)).all()
-    result = {"processed": 0, "matched": 0, "review": 0, "failed": 0}
-    for row in rows:
-        try:
-            item = await enrich_media(db, row)
-            result["processed"] += 1
-            if item.status == "matched":
-                result["matched"] += 1
-            elif item.status == "review":
-                result["review"] += 1
-            else:
-                result["failed"] += 1
-        except Exception:
-            result["processed"] += 1
-            result["failed"] += 1
-    result["remaining"] = db.scalar(select(func.count(Media.id)).where(
+    result = await enrich_batch(db, list(rows), concurrency=get_settings().enrichment_concurrency)
+    payload = {"processed": result["processed"], "matched": result["matched"],
+               "review": result["review"], "failed": result["failed"],
+               "duration_seconds": result["duration_seconds"]}
+    if result.get("errors"):
+        payload["errors"] = result["errors"][:10]
+    payload["remaining"] = db.scalar(select(func.count(Media.id)).where(
         Media.tmdb_id.is_(None),
         Media.enrichment_status.in_(["pending", "failed"])
     )) or 0
-    return result
+    return payload
 
 @router.get("/enrichment/review", response_model=list[CandidateRead])
 def review_candidates(limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):

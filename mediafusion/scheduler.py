@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from mediafusion.collector import collect_source
 from mediafusion.config import get_settings
 from mediafusion.database import SessionLocal
-from mediafusion.enrichment import enrich_media
+from mediafusion.enrichment import enrich_batch
 from mediafusion.models import AutomationRun, Media, SchedulerConfig, Source, TVBoxConfig
 from mediafusion.tvbox_sync import sync_config, mark_sync_failure
 from mediafusion.source_health import AUTO_PAUSE_FAILURES, record_failure, record_success
@@ -193,20 +193,20 @@ async def run_cycle(
                             Media.enrichment_status.in_(["pending", "failed"]),
                         ).order_by(Media.id).limit(batch_size)
                     ).all()
-                    for media in pending:
-                        media_id, media_title = media.id, media.title
-                        try:
-                            enriched = await enrich_media(session, media)
-                            result["enrichment"]["processed"] += 1
-                            key = enriched.status if enriched.status in ("matched", "review") else "failed"
-                            result["enrichment"][key] += 1
-                        except Exception as exc:
-                            session.rollback()
-                            result["enrichment"]["processed"] += 1
-                            result["enrichment"]["failed"] += 1
-                            result.setdefault("enrichment_errors", []).append({
-                                "media_id": media_id, "title": media_title, "error": str(exc)[:300],
-                            })
+                    try:
+                        batch = await enrich_batch(session, list(pending))
+                        for key in ("processed", "matched", "review", "failed"):
+                            result["enrichment"][key] += batch.get(key, 0)
+                        if batch.get("errors"):
+                            result.setdefault("enrichment_errors", []).extend(
+                                batch["errors"][:10])
+                    except Exception as exc:
+                        session.rollback()
+                        result["enrichment"]["failed"] += len(pending)
+                        result.setdefault("enrichment_errors", []).append({
+                            "media_id": None, "title": "batch",
+                            "error": str(exc)[:300],
+                        })
                 else:
                     result["enrichment"]["skipped"] = "TMDB_API_KEY is not configured"
 
