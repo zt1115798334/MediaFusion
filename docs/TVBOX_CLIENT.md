@@ -138,3 +138,28 @@ curl "http://127.0.0.1:18091/api/v1/tvbox/config"                          # 站
 
 自动化测试：`tests/test_tvbox_api.py`，覆盖上面四种请求形态、`my0`、信封 `limit` 字符串、
 线路拼装与回源降级、批量详情顺序。
+
+## 7. 两个候选客户端底座对比（2026-12 实测源码）
+
+| 维度 | `CatVodTVOfficial-TVBoxOSC` | `kukuqi666/TVboxOSC` |
+| --- | --- | --- |
+| 工程 | rootProject `TVBox`，`com.github.tvbox.osc` | rootProject `TVBoxMobile`，`com.kukuqi.tvbox.osc`，v3.1.2 |
+| 语言/构建 | 纯 Java 28.6k 行，Java 8 + AGP 4.2.1，compileSdk 30 | Java 96k 行 + Kotlin 2.2.20，AGP 9.3.1，compileSdk 37 |
+| 兼容性 | minSdk 16，`armeabi-v7a`（老盒子友好） | minSdk 24，**仅 arm64-v8a** |
+| CMS 访问 | `viewmodel/SourceViewModel` 直接拼 `ac=` | 收敛到 `engine/core` 的 `SiteApi` + `api/loader/{Jar,Js,Py,Node,Spider}` |
+| 首页请求 | 无参数 `GET api` | 无参数 `GET api`（`type 1` 同构） |
+| 分类/搜索/详情 | `ac=detail&t&pg` / `wd&ac=detail` / `ac=detail&ids` | 同构，另发 `quick`、`extend`，`pg` 也带在搜索；type1 有筛选时加 `f` |
+| 额外行为 | 无 | `fetchPic`：首页条目缺 `vod_pic` 时批量补一次 `ac=detail&ids=...` |
+| 许可证 | AGPL-3.0 | AGPL-3.0 |
+
+结论：两者对本兼容层**都能直接吃**（本层已按同构契约实现，`fetchPic` 因列表永远带图不会触发）。
+选型建议：
+
+- 想**改得动、编译快、兼容老 32 位盒子** → 用 `CatVodTVOfficial-TVBoxOSC`，改动面小，只需在
+  `SourceViewModel` 里换默认配置地址。
+- 想要**现代工程 + 播放器/运行时齐全**（MPV、QuickJS、Python、Node、DRM、弹幕、字幕）→ 用
+  `kukuqi666/TVboxOSC`，但注意：仅 arm64、体量 243 MB、捆带大量第三方 jar 与成人/代理资源
+  （`website/tvbox-config/R18.json`、`qist` 下 `sing-box`/`xray`），发版前必须清干净。
+
+改造落点统一是"**换一个默认配置地址**"：`type: 1` + `api` 指向
+`http://<内网IP>:18091/api/v1/tvbox/vod`，或直接填 `/api/v1/tvbox/config` 整份配置。

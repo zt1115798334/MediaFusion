@@ -216,17 +216,24 @@ def tvbox_classes():
 def tvbox_config(request: Request):
     """Ready-to-paste TVBox config pointing at this MediaFusion instance.
 
-    Only a ``type: 1`` CMS site is emitted: TVBoxOSC resolves ``type: 3`` as a jar
-    spider, which a plain HTTP VOD endpoint is not.
+    Only a ``type: 1`` CMS site is emitted: forks resolve higher types as jar/JS/Python
+    runtimes, which a plain HTTP VOD endpoint is not. Empty live/parse/rule blocks are
+    included under both key spellings in use (``lives``/``pars`` vs ``wall``/``parses``)
+    so either fork accepts the file as-is.
     """
     site = {"key": "mediafusion", "name": "MediaFusion 海报墙", "type": 1,
             "api": _absolute(request, "/api/v1/tvbox/vod"),
-            "searchable": 1, "quickSearch": 1, "filterable": 0, "ext": ""}
+            "searchable": 1, "quickSearch": 1, "filterable": 0, "ext": "",
+            "categories": [name for _key, name, _type in CATEGORIES]}
     return {
         "sites": [site],
         "lives": [],
+        "wall": [],
         "pars": [],
+        "parses": [],
         "flags": [],
         "rules": [],
+        "ads": [],
+        "doh": [],
         "categories": _classes(),
     }

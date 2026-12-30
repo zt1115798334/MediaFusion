@@ -132,4 +132,8 @@ def test_config_and_classes_endpoints():
     site = config["sites"][0]
     assert site["api"] == "http://testserver/api/v1/tvbox/vod"
     assert site["type"] == 1 and site["searchable"] == 1
-    assert len(config["sites"]) == 1, "type 3 means jar spider for TVBoxOSC"
+    assert site["categories"] == ["电影", "剧集", "全部"]
+    assert len(config["sites"]) == 1, "higher types mean jar/JS runtimes for both forks"
+    # both config dialects must be present so either fork accepts the file
+    for key in ("lives", "wall", "pars", "parses", "flags", "rules"):
+        assert config[key] == []
