@@ -15,6 +15,7 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - Concurrent scraping: one shared keep-alive HTTP pool per process, in-flight request de-duplication, short-TTL response cache, `zh-CN` localized titles with title/original-title matching plus year tolerance, and a two-phase batch runner (network phase concurrent, database phase serialized). Measured 6.3 s → 0.3 s per item and 0% → 90% match rate; see [刮削性能](docs/SCRAPING_PERFORMANCE.md).
 - Local poster/backdrop caching from TMDB's image CDN, with usage statistics, age/size-based cleanup, and transient download retries.
 - Additive SQLite schema upgrade for existing media databases.
+- TVBox/MacCMS compatible VOD API (`/api/v1/tvbox/vod`) so a TVBox client only needs one `api` URL for the poster wall, search, category filter and detail page; see [TVBox 客户端接入](docs/TVBOX_CLIENT.md).
 - Docker Compose deployment and automated tests.
 - Scheduled incremental collection, run history, source health monitoring, and automatic pause after five consecutive failed collection cycles.
 
@@ -25,6 +26,7 @@ Standalone Python metadata catalog for TVBox-compatible VOD sources, with a resp
 - [页面设计规范](docs/DESIGN_SYSTEM.md) — 视觉方向、颜色、排版、间距与交互规范（参考 unslop 并保留 CC BY 4.0 致谢）\n- [Architecture](docs/ARCHITECTURE.md)
 - [TMDB metadata and artwork cache](docs/TMDB_AND_ARTWORK.md)
 - [刮削性能：瓶颈、改造与实测](docs/SCRAPING_PERFORMANCE.md)
+- [TVBox 客户端接入（兼容层）](docs/TVBOX_CLIENT.md)
 
 ## Quick start
 

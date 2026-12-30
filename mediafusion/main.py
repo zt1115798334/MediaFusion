@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -11,6 +12,7 @@ from mediafusion.config import get_settings
 from mediafusion.database import init_db
 from mediafusion.enrichment import close_shared_clients
 from mediafusion.scheduler import scheduler_loop
+from mediafusion.tvbox_api import router as tvbox_router
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -32,10 +34,19 @@ async def lifespan(_: FastAPI):
         await close_shared_clients()
 
 
-app = FastAPI(title=get_settings().app_name, version="0.4.0", lifespan=lifespan)
+app = FastAPI(title=get_settings().app_name, version="0.5.0", lifespan=lifespan)
+# TVBox clients are native apps and ignore CORS, but WebView/浏览器调试需要它。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
 app.include_router(router, prefix="/api/v1")
+app.include_router(tvbox_router, prefix="/api/v1")
 app.mount("/artwork", StaticFiles(directory=str(get_settings().artwork_dir), check_dir=False), name="artwork")
-app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
+app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR)), name="assets")
 
 
 @app.get("/")
