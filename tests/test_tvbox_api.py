@@ -137,3 +137,22 @@ def test_config_and_classes_endpoints():
     # both config dialects must be present so either fork accepts the file
     for key in ("lives", "wall", "pars", "parses", "flags", "rules"):
         assert config[key] == []
+
+
+def test_wall_endpoint_serves_full_shelves_in_one_round_trip():
+    """The TV wall fetches once: every shelf carries backdrop and play lines."""
+    client = build_client()
+
+    wall = client.get("/api/v1/tvbox/wall?limit=3").json()
+    assert [row["key"] for row in wall["rows"]] == ["latest", "movie", "tv", "top"]
+
+    movie = next(row for row in wall["rows"] if row["key"] == "movie")
+    item = movie["items"][0]
+    assert item["vod_name"] == "流浪地球"
+    assert item["vod_backdrop"] == "http://testserver/artwork/b.jpg"
+    assert item["vod_play_from"] == "量子资源$$$非凡资源"
+    assert item["vod_content"] == "太阳即将毁灭"
+
+    top = client.get("/api/v1/tvbox/wall?rows=top&limit=1").json()["rows"]
+    assert [row["key"] for row in top] == ["top"]
+    assert top[0]["items"][0]["vod_name"] == "老友记"

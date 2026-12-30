@@ -163,3 +163,20 @@ curl "http://127.0.0.1:18091/api/v1/tvbox/config"                          # 站
 
 改造落点统一是"**换一个默认配置地址**"：`type: 1` + `api` 指向
 `http://<内网IP>:18091/api/v1/tvbox/vod`，或直接填 `/api/v1/tvbox/config` 整份配置。
+
+## 8. 影视墙接口 `/api/v1/tvbox/wall`（CineWall 专用增强）
+
+给自家 TV 端一次拿整墙的能力，避免盒子按分类多次请求：
+
+```
+GET /api/v1/tvbox/wall?limit=18&rows=latest,movie,tv,top
+→ {"code":1,"msg":"影视墙","classes":[...],
+   "rows":[{"key":"latest","title":"最新入库","count":18,"items":[{...vod 行...}]}, ...]}
+```
+
+- 四个货架：`latest`（最新入库）、`movie`（电影）、`tv`（剧集）、`top`（按 TMDB 评分倒序）
+- 每个 `items` 元素是 `detail=True` 的 vod 行，因此**自带 `vod_play_from` / `vod_play_url`**，
+  客户端点海报可直接进详情，不必二次请求
+- 新增 `vod_backdrop`：TMDB 横版剧照的绝对地址，TV 端沉浸式背景用它
+  （普通 CMS 源只有竖版 `vod_pic`，给不出这个字段）
+- 只输出 `enrichment_status=matched` 的条目，未刮削的不进墙

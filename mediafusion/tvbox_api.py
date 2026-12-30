@@ -31,6 +31,14 @@ router = APIRouter()
 CATEGORIES = [(1, "电影", "movie"), (2, "剧集", "tv"), (3, "全部", "")]
 CATEGORY_BY_KEY = {str(key): media_type for key, _name, media_type in CATEGORIES}
 
+# Poster-wall rows served by /tvbox/wall: (key, title, media_type, order)
+WALL_ROWS = [
+    ("latest", "最新入库", "", "newest"),
+    ("movie", "电影", "movie", "newest"),
+    ("tv", "剧集", "tv", "newest"),
+    ("top", "高分片单", "", "score"),
+]
+
 
 def _get_db():
     from mediafusion.api import get_db
@@ -104,6 +112,8 @@ def _vod_row(request: Request, media: Media, detail: bool = False) -> dict:
         "vod_id": media.id,
         "vod_name": media.title,
         "vod_pic": _absolute(request, media.poster_path or media.backdrop_path),
+        # 横版剧照：TV 端沉浸式背景用它，CMS 源本身给不出来
+        "vod_backdrop": _absolute(request, media.backdrop_path),
         "vod_year": str(media.year) if media.year else "",
         "type_name": _type_name(media),
         "vod_remarks": _remarks(media),
@@ -210,6 +220,46 @@ def tvbox_vod(
 def tvbox_classes():
     """Category list as a standalone endpoint (handy for client debugging)."""
     return {"class": _classes()}
+
+
+def _wall_shelf(db: Session, request: Request, media_type: str, order: str, limit: int) -> list[dict]:
+    stmt = select(Media).options(
+        selectinload(Media.sources).selectinload(SourceItem.source)
+    ).where(Media.enrichment_status == "matched")
+    if media_type:
+        stmt = stmt.where(Media.media_type == media_type)
+    if order == "score":
+        stmt = stmt.where(Media.vote_average.is_not(None)).order_by(
+            Media.vote_average.desc(), Media.vote_count.desc(), Media.id.desc())
+    else:
+        stmt = stmt.order_by(Media.id.desc())
+    # detail=True so the wall carries play lines: a card tapped on the TV wall can
+    # open the detail screen without a second round trip.
+    return [_vod_row(request, media, detail=True) for media in db.scalars(stmt.limit(limit)).all()]
+
+
+@router.get("/tvbox/wall")
+def tvbox_wall(
+    request: Request,
+    limit: int = Query(18, ge=1, le=40, description="items per shelf"),
+    rows: str | None = Query(None, description="comma separated shelf keys: latest,movie,tv,top"),
+    db: Session = Depends(_get_db),
+):
+    """Whole poster wall in one round trip.
+
+    TV boxes are weak and each extra request costs a visible pause, so the client
+    asks once and renders every shelf from this payload.
+    """
+    wanted = {token.strip() for token in (rows or "").split(",") if token.strip()}
+    shelves = []
+    for key, title, media_type, order in WALL_ROWS:
+        if wanted and key not in wanted:
+            continue
+        items = _wall_shelf(db, request, media_type, order, limit)
+        if not items:
+            continue
+        shelves.append({"key": key, "title": title, "count": len(items), "items": items})
+    return {"code": 1, "msg": "影视墙", "classes": _classes(), "rows": shelves}
 
 
 @router.get("/tvbox/config")
