@@ -1,62 +1,66 @@
 # TVBox 客户端接入（兼容层）
 
-MediaFusion 现在多了一层 **TVBox / MacCMS 兼容 VOD API**。魔改后的 TVBox App 只需要在站点配置里
-填一个 `api` 地址，就能拿到：海报墙分页列表、关键词搜索、分类筛选、详情页（含演职员和播放线路）。
+MediaFusion 有一层 **TVBox / MacCMS 兼容 VOD API**（`mediafusion/tvbox_api.py`），客户端只要在站点配置里
+填一个 `api` 地址，就能拿到海报墙分页、分类页、搜索、详情（含演职员与播放线路）。
 
-服务端实现：`mediafusion/tvbox_api.py`，随主应用一起启动，无额外进程、无额外依赖。
+本文件里所有请求/响应契约都按 `CatVodTVOfficial-TVBoxOSC`（`com.github.tvbox.osc`）的
+`SourceViewModel` / `ApiConfig` / `AbsJson` / `AbsSortJson` 实际行为对齐，不是照抄通用 CMS 文档。
 
-## 1. 三个端点
+## 1. 客户端实际会发这四种请求
 
-| 端点 | 用途 |
-|------|------|
-| `GET /api/v1/tvbox/vod` | 兼容 CMS 的 `ac=list` / `ac=detail`，支持 `pg`、`wd`、`t`、`ids`、`limit` |
-| `GET /api/v1/tvbox/classes` | 分类列表，App 用它生成筛选页签 |
-| `GET /api/v1/tvbox/config` | 直接可粘贴的 TVBox `sites` 配置块，含本机 `api` 绝对地址 |
+这是最容易踩坑的地方：**这个客户端对分类页和搜索也发 `ac=detail`**，只有带 `ids` 才是真详情。
 
-### 1.1 列表 / 搜索 / 分类
+| 场景 | 客户端发起的请求 | 服务端行为 |
+|---|---|---|
+| 首页/分类页签 | `GET <api>`（**无任何参数**） | 返回 `{"class":[...], "list":[已刮削的最新条目]}` |
+| 分类翻页 | `GET <api>?ac=detail&t=<type_id>&pg=<页码>` | 按 `t` 过滤后分页返回信封 |
+| 搜索 | `GET <api>?wd=<关键词>&ac=detail` | 同时匹配 `title` 与 `original_title` |
+| 详情 | `GET <api>?ac=detail&ids=<id[,id]>` | 返回详情 + `vod_play_from/vod_play_url` |
+| 「我的」页签 | `GET <api>?t=my0` | 返回空列表（收藏由客户端本地 Room 库负责） |
 
-```text
-/api/v1/tvbox/vod?ac=list&pg=1            # 首页，最新入库在前
-/api/v1/tvbox/vod?wd=流浪地球             # 搜索，同时匹配 title 与 original_title
-/api/v1/tvbox/vod?t=1&pg=2                # 分类：1 电影 / 2 剧集 / 3 全部
-```
+所以服务端的判定顺序是：**有 `ids` → 详情；否则一律按列表处理**。
 
-响应是标准 CMS 信封：
+## 2. 响应契约
+
+### 2.1 信封（`AbsJson` 解析）
 
 ```json
 {
+  "code": 1,
+  "msg": "数据列表",
   "page": 1,
   "pagecount": 3,
-  "limit": 3,
-  "total": 8,
-  "list": [{
-    "vod_id": 8,
-    "vod_name": "琅琊榜",
-    "vod_pic": "http://192.168.1.11:18091/artwork/c36c50...jpg",
-    "vod_year": "2015",
-    "type_name": "剧情",
-    "vod_remarks": "TMDB 8.8",
-    "vod_score": "8.8",
-    "vod_lang": "",
-    "vod_area": "China"
-  }]
+  "limit": "2",
+  "total": 5,
+  "class": [{"type_id":"1","type_name":"电影"},{"type_id":"2","type_name":"剧集"},{"type_id":"3","type_name":"全部"}],
+  "list": [ ... ]
 }
 ```
 
-要点：
+- `limit` 是**字符串**：客户端用 `Integer.parseInt(limit)` 取 `pagesize`，`total` 是 `recordcount`。
+- `class` 出现在**每个**列表响应里；首页那次无参数请求就靠它生成分类页签（`AbsSortJson.toAbsSortXml` 里 `classes` 为 null 会 NPE）。
+- `type_id` 也是字符串，客户端存成 `SortData.id` 再原样回填 `t`。
 
-- `vod_pic` 已经是**绝对地址**（服务端按请求的 `base_url` 拼好），App 不用再处理相对路径。
-- `vod_remarks` 直接可用作卡片角标：已刮削显示 `TMDB 8.8`，未刮削显示 `待刮削 / 待复核 / 未匹配`。
-- `total` + `pagecount` 齐全，App 翻页逻辑按标准 CMS 处理即可，不用自己算 `offset`。
+### 2.2 列表项（轻量，不带播放字段）
 
-### 1.2 详情（含播放线路）
-
-```text
-/api/v1/tvbox/vod?ac=detail&ids=12
-/api/v1/tvbox/vod?ac=detail&ids=12,13   # 批量，返回顺序与 ids 一致，不存在的 id 自动跳过
+```json
+{
+  "vod_id": 7,
+  "vod_name": "无双",
+  "vod_pic": "http://192.168.1.11:18091/artwork/98db6b0c....jpg",
+  "vod_year": "2018",
+  "type_name": "动作、犯罪、悬疑",
+  "vod_remarks": "TMDB 7.1",
+  "vod_score": "7.1",
+  "vod_lang": "",
+  "vod_area": "China、Hong Kong SAR China"
+}
 ```
 
-在列表字段基础上追加：
+`vod_pic` 已按请求 `base_url` 拼成**绝对地址**；`vod_remarks` 直接当卡片角标
+（已刮削 `TMDB 7.1`，未刮削 `待刮削/待复核/未匹配`）；`vod_year` 为空时客户端会 try/catch 成 0，不会崩。
+
+### 2.3 详情（多出正文与播放线）
 
 ```json
 {
@@ -71,81 +75,66 @@ MediaFusion 现在多了一层 **TVBox / MacCMS 兼容 VOD API**。魔改后的 
 }
 ```
 
-播放字段的规则（照 TVBox 解析器要求）：
+播放字段规则（`AbsJsonVod.toXmlVideo()` 就是按这个解析的）：
 
-1. **一个采集源就是一条线路**，`vod_play_from` 与 `vod_play_url` 都用 `$$$` 分隔，两边**顺序严格对齐**。
-2. 源条目里存了 `play_url`（采集时从源站 `vod_play_url` 抓到的 `集名$地址#集名$地址`）就原样透出，多集/多线路都能直接被播放器解析。
-3. 源条目**只有详情页没有播放地址**时，自动降级为
-   `正片$<source.base_url>?ac=detail&ids=<external_id>`，播放器按普通 CMS 站点回源取播放串。
-4. 一个源都没采集到的片子，`vod_play_from` 与 `vod_play_url` 均为空字符串——App 应该按「暂无播放源」处理，而不是当解析失败。
+1. **一个采集源 = 一条线路**，两个字段都用 `$$$` 分隔且**顺序严格一对一对齐**；
+2. 源条目里有 `play_url`（采集时抓到的 `集名$地址#集名$地址`）→ 原样透出，多集多线路播放器可直接解析；
+3. 源条目只有详情页 → 自动降级成 `正片$<source.base_url>?ac=detail&ids=<external_id>`；
+4. 一条源都没采集到 → 两个字段都是空串，客户端应显示「暂无播放源」，不要当解析失败。
 
-### 1.3 配置块
+### 2.4 首页那次请求会带播放字段
+
+首页无参数请求返回的 `list` 是「已刮削 + 最新」的 20 条，并且**带 `vod_play_from/vod_play_url`**，
+这样首页推荐的海报点开就能直接播；分类页与搜索页的列表则刻意保持轻量，播放字段留给详情请求。
+
+## 3. 站点配置
+
+`GET /api/v1/tvbox/config` 直接输出可粘贴的配置：
 
 ```json
-GET /api/v1/tvbox/config
 {
-  "sites": [
-    {"key": "mediafusion", "name": "MediaFusion 海报墙", "type": 1,
-     "api": "http://192.168.1.11:18091/api/v1/tvbox/vod",
-     "searchable": 1, "quickSearch": 1, "filterable": 1, "ext": ""},
-    {"key": "mediafusion_search", "name": "MediaFusion 搜索", "type": 3,
-     "api": "http://192.168.1.11:18091/api/v1/tvbox/vod",
-     "searchable": 1, "quickSearch": 1, "filterable": 0, "ext": ""}
-  ],
-  "walls": [{"name": "MediaFusion", "url": "http://192.168.1.11:18091/artwork"}],
-  "categories": [{"type_id": 1, "type_name": "电影"}, {"type_id": 2, "type_name": "剧集"}, {"type_id": 3, "type_name": "全部"}]
+  "sites": [{"key":"mediafusion","name":"MediaFusion 海报墙","type":1,
+             "api":"http://192.168.1.11:18091/api/v1/tvbox/vod",
+             "searchable":1,"quickSearch":1,"filterable":0,"ext":""}],
+  "lives": [], "pars": [], "flags": [], "rules": [],
+  "categories": [{"type_id":"1","type_name":"电影"},{"type_id":"2","type_name":"剧集"},{"type_id":"3","type_name":"全部"}]
 }
 ```
 
-`type: 1` 是内容站点，`type: 3` 是搜索聚合站点——TVBox 的「搜索」页要求后者存在，所以给两条。
+只给 `type: 1`：这个客户端把 `type: 3` 当 **jar spider**（`ApiConfig.getCSP` 会去加载 .jar），
+CMS HTTP 地址填 `type: 3` 会直接走 `Spider` 分支然后失败。搜索能力由 `searchable/quickSearch` 提供。
 
-## 2. 字段映射表
+## 4. 魔改 App 时改哪些文件（TVBoxOSC）
 
-| TVBox 字段 | MediaFusion 来源 |
+| 你想改的效果 | 落点 |
 |---|---|
-| `vod_id` | `media.id` |
-| `vod_name` | `media.title` |
-| `vod_pic` | `media.poster_path`（缺则 `backdrop_path`），拼成绝对 URL |
-| `vod_year` | `media.year` |
-| `type_name` | `media.genres`（JSON 数组转「、」），缺则用 `media_type` 中文名 |
-| `vod_remarks` | `TMDB {vote_average}` 或刮削状态 |
-| `vod_score` | `media.vote_average` |
-| `vod_area` | `media.production_countries` |
-| `vod_content` | `media.overview` |
-| `vod_actor` | `media.cast`（最多 6 位） |
-| `vod_director` | `media.director` |
-| `vod_blurb` | `media.tagline` |
-| `vod_duration` | `media.runtime` |
-| `vod_pubdate` | `media.enriched_at` |
-| `vod_play_from` | `source_items.source.name` |
-| `vod_play_url` | `source_items.play_url`，缺失则回源 `ac=detail&ids=` |
+| 请求参数 / 加 `pg`、`limit`、自定义筛选 | `app/src/main/java/com/github/tvbox/osc/viewmodel/SourceViewModel.java`（`getSort` 无参请求、`getList` 发 `ac=detail&t&pg`、`getSearch` 发 `wd`+`ac=detail`、`getDetail` 发 `ac=detail&ids`） |
+| 配置解析（新字段、`categories`、代理、`clan://`） | `.../api/ApiConfig.java`（`parseJson` 第 225 行起） |
+| 响应字段扩展（新 `vod_*` 字段） | `.../bean/AbsJson.java`（`AbsJsonVod` 与 `toXmlVideo`）、`.../bean/AbsSortJson.java`（`class`/`list`） |
+| 分类页签排序与过滤 | `.../util/DefaultConfig.java`（`adjustSort`，注意它会给列表头插一个 `my0`「我的」） |
+| 播放器内核/解析规则 | `.../player/`、`.../util/PlayerHelper.java`、`player/` 模块（ExoPlayer 2.14.2） |
 
-## 3. App 侧要做的三件事
+默认 `applicationId` 是 `com.github.tvbox.osc`，改包名记得同步 `AndroidManifest.xml` 的 `package` 与 `provider` authorities。
 
-1. **站点类型**：把 MediaFusion 当成一个普通 `type: 1` 的 CMS 站点，`api` 填 `/api/v1/tvbox/vod`，`searchable=1`、`quickSearch=1`。
-2. **播放**：详情响应里的 `vod_play_url` 直接交给现有播放器解析（`$$$` 分线路、`#` 分集、`$` 分集名与地址），**不需要**改播放器逻辑。
-3. **分类页**：用 `/tvbox/classes` 的 `type_id` 作为 `t` 参数；想加「最近更新」就固定 `t=3`。
+## 5. 已知限制
 
-## 4. 已知限制（魔改时留个心眼）
+- **`vod_area` 是英文国名**（TMDB 返回 `China`），要中文得在 `tvbox_api.py::_vod_row` 加映射表。
+- **没有每集 URL 层**：季/集接口只给 TMDB 分集元数据，播放地址只在 `vod_play_url` 整串里按 `#` 序号对齐。
+- **未刮削条目不进首页**：首页只列 `enrichment_status=matched`，避免首页全是灰卡；分类页仍包含全部。
+- **拼音/别名搜不到**：`wd` 只匹配 `title` 与 `original_title`。
+- **明文 HTTP**：该客户端 `AndroidManifest.xml` 已设 `android:usesCleartextTraffic="true"`，`http://` 可直接用。
+- **CORS**：主应用已挂 `CORSMiddleware(allow_origins=["*"])`，WebView/浏览器调试不受影响。
 
-- **中文片名才能搜到的场景**：`wd` 同时匹配 `title` 和 `original_title`，所以中文名、英文原名都能命中；但拼音、别名不在库里。
-- **年份/评分缺失**：未刮削的条目 `vod_score` 为空、`type_name` 退化为「电影/剧集」，属预期。
-- **无每集 URL**：季/集表（`/media/{id}/seasons/...`）只有 TMDB 分集元数据，播放地址只存在于 `vod_play_url` 的整串里，靠 `#` 序号对齐。
-- **`vod_area` 是英文国名**（TMDB 返回 `China`、`United States`），要中文需在 `tvbox_api.py::_vod_row` 里加一张映射表。
-- **明文 HTTP**：Android 9+ 需要在 App 侧 `usesCleartextTraffic="true"`，否则 `http://` 直接被拒。
-- **CORS**：主应用已挂 `CORSMiddleware(allow_origins=["*"])`，方便 WebView / 浏览器调试；原生请求不受影响。
-
-## 5. 验收命令
+## 6. 验收
 
 ```powershell
-# 起服务（18090 若被占用就换端口）
 .venv\Scripts\python.exe -m uvicorn mediafusion.main:app --host 0.0.0.0 --port 18091
-
-# 接口自检
-curl "http://127.0.0.1:18091/api/v1/tvbox/vod?ac=list&pg=1&limit=3"
-curl "http://127.0.0.1:18091/api/v1/tvbox/vod?wd=流浪地球"
-curl "http://127.0.0.1:18091/api/v1/tvbox/vod?ac=detail&ids=6"
-curl "http://127.0.0.1:18091/api/v1/tvbox/config"
+curl "http://127.0.0.1:18091/api/v1/tvbox/vod"                            # 首页：class + 已刮削列表
+curl "http://127.0.0.1:18091/api/v1/tvbox/vod?ac=detail&t=1&pg=1"          # 分类页
+curl "http://127.0.0.1:18091/api/v1/tvbox/vod?wd=流浪&ac=detail"           # 搜索
+curl "http://127.0.0.1:18091/api/v1/tvbox/vod?ac=detail&ids=1"             # 详情
+curl "http://127.0.0.1:18091/api/v1/tvbox/config"                          # 站点配置
 ```
 
-自动化测试见 `tests/test_tvbox_api.py`（信封、翻页、搜索、分类、线路拼装与回源降级、批量顺序）。
+自动化测试：`tests/test_tvbox_api.py`，覆盖上面四种请求形态、`my0`、信封 `limit` 字符串、
+线路拼装与回源降级、批量详情顺序。

@@ -1,22 +1,22 @@
 """TVBox / MacCMS-compatible VOD API.
 
-A single endpoint that a stock (or lightly patched) TVBox client can point at:
+A single endpoint a TVBox client can point at. The contract implemented here is
+the one **TVBoxOSC actually calls** (checked against
+``CatVodTVOfficial-TVBoxOSC`` ``SourceViewModel``):
 
-    <host>/api/v1/tvbox/vod?ac=list&pg=1
-    <host>/api/v1/tvbox/vod?ac=detail&ids=12,13
-    <host>/api/v1/tvbox/vod?ac=list&wd=流浪地球&pg=1
-    <host>/api/v1/tvbox/vod?ac=list&t=1&pg=1
+    GET  <api>                       home: {"class":[...], "list":[newest]}
+    GET  <api>?ac=detail&t=1&pg=2    category page
+    GET  <api>?wd=流浪地球&ac=detail   search
+    GET  <api>?ac=detail&ids=12,13    detail (play lines live here)
 
-Everything MediaFusion has already scraped (TMDB metadata, cached artwork, and the
-per-source ``vod_play_url`` it stores on collection) is mapped onto the VOD schema
-TVBox expects, so the client only needs one api URL.
+Note the client sends ``ac=detail`` for category pages and search too, so only a
+request that carries ``ids`` is treated as a detail lookup.
 """
 from __future__ import annotations
 
 import json
 import math
 import re
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
@@ -26,8 +26,8 @@ from mediafusion.models import Media, SourceItem
 
 router = APIRouter()
 
-# Category ids exposed to the client. 1/2 are the two media types MediaFusion keeps,
-# 3 is the "everything, newest first" bucket TVBox opens by default.
+# type_id values exposed through the ``class`` payload. 1/2 are the media types
+# MediaFusion keeps, 3 is "everything, newest first".
 CATEGORIES = [(1, "电影", "movie"), (2, "剧集", "tv"), (3, "全部", "")]
 CATEGORY_BY_KEY = {str(key): media_type for key, _name, media_type in CATEGORIES}
 
@@ -36,6 +36,11 @@ def _get_db():
     from mediafusion.api import get_db
 
     yield from get_db()
+
+
+def _classes() -> list[dict]:
+    """``class`` block: TVBoxOSC parses this into its home category tabs."""
+    return [{"type_id": str(key), "type_name": name} for key, name, _ in CATEGORIES]
 
 
 def _join_list(raw: str | None, limit: int = 8) -> str:
@@ -75,10 +80,9 @@ def _type_name(media: Media) -> str:
 def _play_payload(request: Request, media: Media) -> tuple[str, str]:
     """Build ``vod_play_from`` / ``vod_play_url`` from the stored source items.
 
-    Each collected site becomes one play line. ``$$$`` separates lines on both
-    fields and the order must match one-to-one, which is what TVBox's parser
-    expects. Sites that only expose a detail page get a fallback line pointing at
-    the CMS ``ac=detail`` call instead of a bare m3u8.
+    One collected site = one play line; ``$$$`` separates lines on both fields and
+    the order must match one-to-one. Sites that only expose a detail page fall back
+    to the CMS ``ac=detail&ids=`` call so the player can still resolve it.
     """
     lines_from: list[str] = []
     lines_url: list[str] = []
@@ -118,7 +122,7 @@ def _vod_row(request: Request, media: Media, detail: bool = False) -> dict:
             "vod_serial": "",
             "vod_tv": "",
             "vod_pubdate": media.enriched_at.strftime("%Y-%m-%d")
-            if isinstance(media.enriched_at, datetime) else "",
+            if getattr(media, "enriched_at", None) else "",
             "vod_play_from": play_from,
             "vod_play_url": play_url,
             "vod_duration": f"{media.runtime}分钟" if media.runtime else "",
@@ -130,8 +134,7 @@ def _vod_row(request: Request, media: Media, detail: bool = False) -> dict:
 def _parse_ids(raw: str | None) -> list[int]:
     if not raw:
         return []
-    found = re.split(r"[,\s]+", raw.strip())
-    return [int(token) for token in found if token.isdigit()][:100]
+    return [int(token) for token in re.split(r"[,\s]+", raw.strip()) if token.isdigit()][:100]
 
 
 def _media_type_for(t: str | None) -> str | None:
@@ -145,73 +148,85 @@ def _media_type_for(t: str | None) -> str | None:
     return None
 
 
+def _envelope(page: int, pagecount: int, limit: int, total: int, rows: list[dict]) -> dict:
+    """CMS envelope. ``limit`` stays a string because TVBoxOSC parses it via Integer.parseInt."""
+    return {"code": 1, "msg": "数据列表", "page": page, "pagecount": pagecount,
+            "limit": str(limit), "total": total, "class": _classes(), "list": rows}
+
+
 @router.get("/tvbox/vod")
 def tvbox_vod(
     request: Request,
-    ac: str = Query("list", description="list | detail"),
+    ac: str = Query("", description="detail; anything else is treated as list"),
     pg: int = Query(1, description="1-based page number"),
     wd: str | None = Query(None, description="search keyword"),
     t: str | None = Query(None, description="category id: 1 movie, 2 tv, 3 all"),
-    ids: str | None = Query(None, description="comma separated media ids for ac=detail"),
+    ids: str | None = Query(None, description="comma separated media ids for detail"),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(_get_db),
 ):
-    action = (ac or "list").strip().lower()
-    if action == "detail" or ids:
-        wanted = _parse_ids(ids)
-        if not wanted:
-            return {"page": 1, "pagecount": 1, "limit": 0, "total": 0, "list": []}
+    action = (ac or "").strip().lower()
+    wanted = _parse_ids(ids)
+    if wanted:
         rows = db.scalars(
             select(Media).options(
                 selectinload(Media.sources).selectinload(SourceItem.source)
             ).where(Media.id.in_(wanted))
         ).all()
         ordered = {row.id: row for row in rows}
-        row_list = [_vod_row(request, ordered[media_id], detail=True)
-                    for media_id in wanted if media_id in ordered]
-        return {"page": 1, "pagecount": 1, "limit": len(row_list),
-                "total": len(row_list), "list": row_list}
+        payload_rows = [_vod_row(request, ordered[media_id], detail=True)
+                        for media_id in wanted if media_id in ordered]
+        return _envelope(1, 1, len(payload_rows), len(payload_rows), payload_rows)
+
+    keyword = (wd or "").strip()
+    category = (t or "").strip().lower()
+    home_mode = action in {"", "home"} and not keyword and not category
+    if category == "my0":
+        # TVBox's "我的" tab is backed by the client's own collect database.
+        return _envelope(1, 1, limit, 0, [])
 
     stmt = select(Media)
     media_type = _media_type_for(t)
     if media_type:
         stmt = stmt.where(Media.media_type == media_type)
-    if wd and wd.strip():
-        term = wd.strip()
-        stmt = stmt.where(or_(Media.title.ilike(f"%{term}%"),
-                              Media.original_title.ilike(f"%{term}%")))
+    if keyword:
+        stmt = stmt.where(or_(Media.title.ilike(f"%{keyword}%"),
+                              Media.original_title.ilike(f"%{keyword}%")))
+    if home_mode:
+        # keep the home shelf usable: only scraped rows, and carry play lines so a
+        # poster can be opened straight from the home screen
+        stmt = stmt.options(selectinload(Media.sources).selectinload(SourceItem.source))
+        stmt = stmt.where(Media.enrichment_status == "matched")
     stmt = stmt.order_by(Media.id.desc())
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     page = max(1, int(pg or 1))
     rows = db.scalars(stmt.limit(limit).offset((page - 1) * limit)).all()
     pagecount = max(1, math.ceil(total / limit)) if total else 1
-    return {
-        "page": page,
-        "pagecount": pagecount,
-        "limit": limit,
-        "total": total,
-        "list": [_vod_row(request, media) for media in rows],
-    }
+    return _envelope(page, pagecount, limit, total,
+                     [_vod_row(request, media, detail=home_mode) for media in rows])
 
 
 @router.get("/tvbox/classes")
 def tvbox_classes():
-    """Category list the client can use to build its filter tabs."""
-    return {"class": [{"type_id": key, "type_name": name} for key, name, _ in CATEGORIES]}
+    """Category list as a standalone endpoint (handy for client debugging)."""
+    return {"class": _classes()}
 
 
 @router.get("/tvbox/config")
 def tvbox_config(request: Request):
-    """Ready-to-paste TVBox site block pointing at this MediaFusion instance."""
-    api = _absolute(request, "/api/v1/tvbox/vod")
-    origin = str(request.base_url).rstrip("/")
+    """Ready-to-paste TVBox config pointing at this MediaFusion instance.
+
+    Only a ``type: 1`` CMS site is emitted: TVBoxOSC resolves ``type: 3`` as a jar
+    spider, which a plain HTTP VOD endpoint is not.
+    """
+    site = {"key": "mediafusion", "name": "MediaFusion 海报墙", "type": 1,
+            "api": _absolute(request, "/api/v1/tvbox/vod"),
+            "searchable": 1, "quickSearch": 1, "filterable": 0, "ext": ""}
     return {
-        "sites": [
-            {"key": "mediafusion", "name": "MediaFusion 海报墙", "type": 1,
-             "api": api, "searchable": 1, "quickSearch": 1, "filterable": 1, "ext": ""},
-            {"key": "mediafusion_search", "name": "MediaFusion 搜索", "type": 3,
-             "api": api, "searchable": 1, "quickSearch": 1, "filterable": 0, "ext": ""},
-        ],
-        "walls": [{"name": "MediaFusion", "url": f"{origin}/artwork"}],
-        "categories": [{"type_id": key, "type_name": name} for key, name, _ in CATEGORIES],
+        "sites": [site],
+        "lives": [],
+        "pars": [],
+        "flags": [],
+        "rules": [],
+        "categories": _classes(),
     }
